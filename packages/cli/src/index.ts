@@ -38,8 +38,14 @@ export {
 } from './scaffold';
 export {
   buildTemplateFiles,
+  DEFAULT_CANONICAL_SCOPE,
+  DEFAULT_PUBLIC_SCOPE,
+  detectCliPackageScope,
+  normalizePackageScope,
   resolveTemplateId,
+  rewriteTemplatePackageScope,
   STARTER_TEMPLATES,
+  type BuildTemplateOptions,
   type SeaArchitectureMode,
   type StarterTemplateId,
   type StarterTemplateMeta,
@@ -65,6 +71,7 @@ export interface ParsedCliArgs {
   adapter?: AdapterChoice;
   mode?: SeaArchitectureMode;
   template?: string;
+  scope?: string;
   yes: boolean;
   strict: boolean;
   tsc: boolean;
@@ -101,6 +108,7 @@ Create Options:
   --tailwind                 Shortcut for Tailwind CSS v4 variant in chosen mode
   --dashboard                Shortcut for spa-dashboard starter
   --auth-db                  Shortcut for fullstack-auth-db (Sea Auth + Drizzle ORM)
+  --scope <scope>            Package scope for generated deps (default: auto-detected from CLI, e.g. @sea-fr)
   -y, --yes                  Skip interactive prompts and use resolved defaults
 
 General Options:
@@ -134,6 +142,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   let adapter: AdapterChoice | undefined;
   let mode: SeaArchitectureMode | undefined;
   let template: string | undefined;
+  let scope: string | undefined;
   let yes = false;
   let strict = false;
   let tsc = false;
@@ -154,6 +163,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
         adapter,
         mode,
         template,
+        scope,
         yes,
         strict,
         tsc,
@@ -173,6 +183,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
         adapter,
         mode,
         template,
+        scope,
         yes,
         strict,
         tsc,
@@ -217,6 +228,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       template = argv[++i]!;
     } else if (arg.startsWith('--template=')) {
       template = arg.slice('--template='.length);
+    } else if (arg === '--scope' && argv[i + 1]) {
+      scope = argv[++i]!.trim();
+    } else if (arg.startsWith('--scope=')) {
+      scope = arg.slice('--scope='.length).trim();
     } else if (arg === '--tailwind') {
       template = 'tailwind';
     } else if (arg === '--dashboard') {
@@ -263,6 +278,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     adapter,
     mode,
     template,
+    scope,
     yes,
     strict,
     tsc,
@@ -365,10 +381,11 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
       const result = scaffoldProjectDetailed(args.target, {
         mode,
         template,
+        scope: args.scope,
       });
 
       log(
-        `Created ${result.mode} Sea project (${result.templateId}) in ${result.targetDir} (${result.files.length} files).`
+        `Created ${result.mode} Sea project (${result.templateId}) in ${result.targetDir} (${result.files.length} files, scope: ${result.scope}).`
       );
       log(
         [

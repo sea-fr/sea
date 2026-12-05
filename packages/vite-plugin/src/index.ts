@@ -30,6 +30,7 @@ import {
   generateDynamicEnvModule,
   generateEnvDts,
   generateStaticEnvModule,
+  resolveVirtualEnvId,
   writeEnvTypesIfChanged,
   type EnvModuleOptions,
 } from './env';
@@ -115,6 +116,14 @@ const SEA_DEDUPE_PACKAGES = [
   '@sea/interop',
   '@sea/router',
   '@sea/kit',
+  '@sea-fr/reactivity',
+  '@sea-fr/dom',
+  '@sea-fr/runtime',
+  '@sea-fr/shared',
+  '@sea-fr/server',
+  '@sea-fr/interop',
+  '@sea-fr/router',
+  '@sea-fr/kit',
 ];
 
 function stripQuery(id: string): string {
@@ -543,10 +552,8 @@ export function sea(options: SeaPluginOptions = {}): Plugin {
         throw createClientBoundaryError(id, importer);
       }
 
-      if (id === VIRTUAL_ENV_STATIC_PRIVATE) return RESOLVED_ENV_STATIC_PRIVATE;
-      if (id === VIRTUAL_ENV_STATIC_PUBLIC) return RESOLVED_ENV_STATIC_PUBLIC;
-      if (id === VIRTUAL_ENV_DYNAMIC_PRIVATE) return RESOLVED_ENV_DYNAMIC_PRIVATE;
-      if (id === VIRTUAL_ENV_DYNAMIC_PUBLIC) return RESOLVED_ENV_DYNAMIC_PUBLIC;
+      const virtualEnvId = resolveVirtualEnvId(id);
+      if (virtualEnvId) return virtualEnvId;
 
       if (isVirtualCssId(id)) {
         return id;

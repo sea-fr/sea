@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildTemplateFiles,
+  detectCliPackageScope,
+  normalizePackageScope,
   resolveTemplateId,
   STARTER_TEMPLATES,
   type SeaArchitectureMode,
@@ -12,11 +14,13 @@ export interface ScaffoldOptions {
   projectName?: string;
   mode?: SeaArchitectureMode;
   template?: string;
+  scope?: string;
 }
 
 export interface ScaffoldResult {
   templateId: StarterTemplateId;
   mode: SeaArchitectureMode;
+  scope: string;
   targetDir: string;
   files: string[];
 }
@@ -36,9 +40,10 @@ export function scaffoldProjectDetailed(
       .toLowerCase()
       .replace(/[^a-z0-9-_]/g, '-') || 'sea-app';
 
+  const resolvedScope = normalizePackageScope(options.scope) ?? detectCliPackageScope();
   const templateId = resolveTemplateId(options.template, options.mode);
   const meta = STARTER_TEMPLATES.find((item) => item.id === templateId)!;
-  const files = buildTemplateFiles(templateId, name);
+  const files = buildTemplateFiles(templateId, name, { scope: resolvedScope });
 
   fs.mkdirSync(absDir, { recursive: true });
 
@@ -53,6 +58,7 @@ export function scaffoldProjectDetailed(
   return {
     templateId,
     mode: meta.mode,
+    scope: resolvedScope,
     targetDir: absDir,
     files: written,
   };

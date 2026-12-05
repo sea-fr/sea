@@ -39,7 +39,9 @@ export async function formatProject(
         editorconfig: true,
       });
       const basePlugins = Array.isArray(resolved?.plugins)
-        ? resolved.plugins.filter((p) => p !== 'prettier-plugin-sea')
+        ? resolved.plugins.filter(
+            (p) => p !== 'prettier-plugin-sea' && !String(p).endsWith('/prettier-plugin-sea')
+          )
         : [];
 
       const formatted = await prettier.format(source, {

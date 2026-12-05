@@ -22,6 +22,7 @@ export const PACKAGE_ORDER = [
   'interop',
   'vite-plugin',
   'cli',
+  'create',
   'language-server',
   'testing',
   'devtools',
@@ -38,6 +39,7 @@ export function parseArgs(argv) {
   let scope = '';
   let prerelease = '';
   let outDir = '.release-artifacts';
+  let createSeaAlias;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -46,6 +48,8 @@ export function parseArgs(argv) {
     else if (arg === '--dry-run') dryRun = true;
     else if (arg === '--skip-build') skipBuild = true;
     else if (arg === '--provenance') provenance = true;
+    else if (arg === '--with-create-sea') createSeaAlias = true;
+    else if (arg === '--no-create-sea') createSeaAlias = false;
     else if (arg === '--tag' && argv[i + 1]) tag = argv[++i];
     else if (arg.startsWith('--tag=')) tag = arg.slice('--tag='.length);
     else if (arg === '--registry' && argv[i + 1]) registry = argv[++i];
@@ -60,7 +64,19 @@ export function parseArgs(argv) {
     else if (arg.startsWith('--out-dir=')) outDir = arg.slice('--out-dir='.length);
   }
 
-  return { pack, publish, dryRun, skipBuild, provenance, tag, registry, scope, prerelease, outDir };
+  return {
+    pack,
+    publish,
+    dryRun,
+    skipBuild,
+    provenance,
+    tag,
+    registry,
+    scope,
+    prerelease,
+    outDir,
+    createSeaAlias,
+  };
 }
 
 function resolveExportTargets(exportsField) {
@@ -258,7 +274,7 @@ function rewriteCompiledSpecifiers(targetDir, renameMap) {
 }
 
 export function stagePackages(packages, options = {}) {
-  const { scope = '', prerelease = '', registry = '' } = options;
+  const { scope = '', prerelease = '', registry = '', includeCreateSeaAlias = false } = options;
   const normalizedScope = normalizeScope(scope);
   const needsTransform = Boolean(normalizedScope || prerelease || registry);
   if (!needsTransform) {
@@ -325,6 +341,33 @@ export function stagePackages(packages, options = {}) {
     });
   }
 
+  if (includeCreateSeaAlias && normalizedScope) {
+    const scopedCreateName = transformPackageName('@sea/create', normalizedScope);
+    const scopedCreateEntry = stagedMap.get(scopedCreateName);
+    if (scopedCreateEntry && scopedCreateName !== 'create-sea') {
+      const aliasDir = path.join(stageRoot, 'create-sea');
+      copyDirRecursive(scopedCreateEntry.pkgDir, aliasDir);
+      const aliasPkg = JSON.parse(JSON.stringify(scopedCreateEntry.pkgJson));
+      aliasPkg.name = 'create-sea';
+      aliasPkg.description =
+        'Project initializer for Sea Framework (`npm create sea@latest`) configured for @sea-fr/* packages.';
+      aliasPkg.bin = {
+        'create-sea': './dist/bin.mjs',
+      };
+      fs.writeFileSync(
+        path.join(aliasDir, 'package.json'),
+        `${JSON.stringify(aliasPkg, null, 2)}\n`,
+        'utf8'
+      );
+      stagedMap.set('create-sea', {
+        dirName: 'create-sea',
+        pkgDir: aliasDir,
+        pkgJson: aliasPkg,
+        isAliasPackage: true,
+      });
+    }
+  }
+
   return {
     stagedMap,
     cleanup() {
@@ -383,10 +426,23 @@ export function runPreparePublish(opts) {
     validatePackage(entry, basePackages);
   }
 
+  const normalizedScope = normalizeScope(opts.scope);
+  const isOfficialNpmRegistry =
+    !opts.registry || opts.registry.replace(/\/+$/, '') === 'https://registry.npmjs.org';
+  const includeCreateSeaAlias =
+    opts.createSeaAlias !== undefined
+      ? Boolean(opts.createSeaAlias)
+      : Boolean(normalizedScope === '@sea-fr' && isOfficialNpmRegistry);
+
+  // Never emit unscoped `create-sea` when targeting GitHub Packages (GitHub Packages requires @owner/name)
+  const effectiveCreateSeaAlias =
+    opts.registry && opts.registry.includes('npm.pkg.github.com') ? false : includeCreateSeaAlias;
+
   const { stagedMap: packages, cleanup } = stagePackages(basePackages, {
     scope: opts.scope,
     prerelease: opts.prerelease,
     registry: opts.registry,
+    includeCreateSeaAlias: effectiveCreateSeaAlias,
   });
 
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -483,11 +539,22 @@ export function runPreparePublish(opts) {
           if (opts.dryRun) args.push('--dry-run');
 
           console.log(`  ${opts.dryRun ? '[dry-run] ' : ''}Publishing ${entry.pkgJson.name}@${entry.pkgJson.version}...`);
-          execFileSync(npmCmd, args, {
-            cwd: entry.pkgDir,
-            env,
-            stdio: 'inherit',
-          });
+          try {
+            execFileSync(npmCmd, args, {
+              cwd: entry.pkgDir,
+              env,
+              stdio: 'inherit',
+            });
+          } catch (err) {
+            if (entry.isAliasPackage && !opts.dryRun) {
+              console.warn(
+                `[prepare-publish] Warning: optional unscoped alias "${entry.pkgJson.name}" could not be published on ${targetRegistry} (${err instanceof Error ? err.message : String(err)}). ` +
+                  `Scoped "${transformPackageName('@sea/create', normalizedScope || '@sea-fr')}" remains available via \`npm create ${normalizedScope || '@sea-fr'}@latest\`.`
+              );
+              continue;
+            }
+            throw err;
+          }
         }
       });
 

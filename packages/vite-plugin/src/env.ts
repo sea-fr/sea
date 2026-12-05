@@ -11,6 +11,21 @@ export const RESOLVED_ENV_DYNAMIC_PRIVATE = '\0@sea/env/dynamic/private';
 export const VIRTUAL_ENV_DYNAMIC_PUBLIC = '@sea/env/dynamic/public';
 export const RESOLVED_ENV_DYNAMIC_PUBLIC = '\0@sea/env/dynamic/public';
 
+export const SCOPED_VIRTUAL_ENV_IDS: Readonly<Record<string, string>> = {
+  [VIRTUAL_ENV_STATIC_PRIVATE]: RESOLVED_ENV_STATIC_PRIVATE,
+  '@sea-fr/env/static/private': RESOLVED_ENV_STATIC_PRIVATE,
+  [VIRTUAL_ENV_STATIC_PUBLIC]: RESOLVED_ENV_STATIC_PUBLIC,
+  '@sea-fr/env/static/public': RESOLVED_ENV_STATIC_PUBLIC,
+  [VIRTUAL_ENV_DYNAMIC_PRIVATE]: RESOLVED_ENV_DYNAMIC_PRIVATE,
+  '@sea-fr/env/dynamic/private': RESOLVED_ENV_DYNAMIC_PRIVATE,
+  [VIRTUAL_ENV_DYNAMIC_PUBLIC]: RESOLVED_ENV_DYNAMIC_PUBLIC,
+  '@sea-fr/env/dynamic/public': RESOLVED_ENV_DYNAMIC_PUBLIC,
+};
+
+export function resolveVirtualEnvId(id: string): string | null {
+  return SCOPED_VIRTUAL_ENV_IDS[id] ?? null;
+}
+
 export interface EnvModuleOptions {
   readonly publicPrefix?: string;
   readonly privatePrefix?: string;
@@ -125,32 +140,35 @@ export function generateEnvDts(
   const pubKeys = Object.keys(publicEnv).sort();
   const privKeys = Object.keys(privateEnv).sort();
 
-  const lines: string[] = [
-    `// Auto-generated environment declarations by @sea/vite-plugin`,
-    `declare module '@sea/env/static/public' {`,
-    ...pubKeys.map((k) => `  export const ${k}: string;`),
-    `}`,
-    ``,
-    `declare module '@sea/env/static/private' {`,
-    ...privKeys.map((k) => `  export const ${k}: string;`),
-    `}`,
-    ``,
-    `declare module '@sea/env/dynamic/public' {`,
-    `  export const env: {`,
-    ...pubKeys.map((k) => `    readonly ${k}?: string;`),
-    `    readonly [key: \`PUBLIC_\${string}\`]: string | undefined;`,
-    `    readonly [key: \`SEA_PUBLIC_\${string}\`]: string | undefined;`,
-    `  };`,
-    `}`,
-    ``,
-    `declare module '@sea/env/dynamic/private' {`,
-    `  export const env: {`,
-    ...privKeys.map((k) => `    readonly ${k}?: string;`),
-    `    readonly [key: string]: string | undefined;`,
-    `  };`,
-    `}`,
-    ``,
-  ];
+  const lines: string[] = [`// Auto-generated environment declarations by @sea/vite-plugin`];
+
+  for (const envScope of ['@sea', '@sea-fr'] as const) {
+    lines.push(
+      `declare module '${envScope}/env/static/public' {`,
+      ...pubKeys.map((k) => `  export const ${k}: string;`),
+      `}`,
+      ``,
+      `declare module '${envScope}/env/static/private' {`,
+      ...privKeys.map((k) => `  export const ${k}: string;`),
+      `}`,
+      ``,
+      `declare module '${envScope}/env/dynamic/public' {`,
+      `  export const env: {`,
+      ...pubKeys.map((k) => `    readonly ${k}?: string;`),
+      `    readonly [key: \`PUBLIC_\${string}\`]: string | undefined;`,
+      `    readonly [key: \`SEA_PUBLIC_\${string}\`]: string | undefined;`,
+      `  };`,
+      `}`,
+      ``,
+      `declare module '${envScope}/env/dynamic/private' {`,
+      `  export const env: {`,
+      ...privKeys.map((k) => `    readonly ${k}?: string;`),
+      `    readonly [key: string]: string | undefined;`,
+      `  };`,
+      `}`,
+      ``
+    );
+  }
 
   return lines.join('\n');
 }

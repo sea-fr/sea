@@ -7,8 +7,12 @@ Every starter template is built into `@sea/cli` (`npx sea create <project-dir>`)
 Run without template flags in an interactive terminal to pick your architecture mode (**SPA** vs **Fullstack**) and starter variant:
 
 ```bash
-npx sea create my-app
+npm create sea@latest my-app
+# or with @sea-fr/cli directly:
+npx @sea-fr/cli create my-app
 ```
+
+Pass `--scope @sea-fr` (auto-detected when installed via `@sea-fr/cli` or `create-sea`) or `--scope @sea` to control the package scope written to generated `package.json`, `.prettierrc`, `tsconfig.json`, and source imports.
 
 ## Available Starters
 
@@ -32,14 +36,14 @@ npx sea create my-app
 
 ```bash
 # Minimal SPA
-npx sea create my-spa --mode spa --yes
+npm create sea@latest my-spa -- --mode spa --yes
 
-# SPA Dashboard with Tailwind v4 & @sea/router
-npx sea create ops-panel --template spa-dashboard
+# SPA Dashboard with Tailwind v4 & @sea-fr/router
+npm create sea@latest ops-panel -- --template spa-dashboard
 
 # Fullstack + Tailwind v4
-npx sea create portal --mode fullstack --tailwind
+npm create sea@latest portal -- --mode fullstack --tailwind
 
 # Fullstack + Sea Auth + Drizzle ORM (SQLite)
-npx sea create saas-app --template fullstack-auth-db
+npm create sea@latest saas-app -- --template fullstack-auth-db
 ```

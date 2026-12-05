@@ -4,7 +4,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   checkProject,
+  detectCliPackageScope,
   formatProject,
+  normalizePackageScope,
   parseCliArgs,
   resolveTemplateId,
   runCli,
@@ -68,14 +70,29 @@ describe('@sea/cli', () => {
       target: 'dom',
     });
 
-    const createArgs = parseCliArgs(['create', './my-portal', '--mode', 'fullstack', '--tailwind', '-y']);
+    const createArgs = parseCliArgs([
+      'create',
+      './my-portal',
+      '--mode',
+      'fullstack',
+      '--tailwind',
+      '--scope',
+      '@sea-fr',
+      '-y',
+    ]);
     expect(createArgs).toMatchObject({
       command: 'create',
       target: './my-portal',
       mode: 'fullstack',
       template: 'tailwind',
+      scope: '@sea-fr',
       yes: true,
     });
+
+    expect(parseCliArgs(['create', 'app', '--scope=sea-fr']).scope).toBe('sea-fr');
+    expect(normalizePackageScope('sea-fr')).toBe('@sea-fr');
+    expect(normalizePackageScope('canonical')).toBe('@sea');
+    expect(() => normalizePackageScope('invalid scope!')).toThrow(/Invalid Sea package scope/);
   });
 
   it('resolves SPA and Fullstack starter template aliases accurately', () => {
@@ -375,6 +392,62 @@ let count=state(0)
       expect(lintErrors, `Template ${tpl.id} lint errors:\n${lintErrors.join('\n')}`).toEqual([]);
       expect(lintCode, `Template ${tpl.id} failed sea lint`).toBe(0);
       expect(lintLogs.join('\n')).toContain('0 formatting issues');
+    }
+  });
+
+  it('auto-detects CLI scope from package manifest and rewrites all starter templates to @sea-fr/*', async () => {
+    const dir = makeTempDir();
+
+    const scopedPkgManifest = path.join(dir, 'scoped-package.json');
+    fs.writeFileSync(scopedPkgManifest, JSON.stringify({ name: '@sea-fr/cli' }), 'utf8');
+    expect(detectCliPackageScope(scopedPkgManifest)).toBe('@sea-fr');
+
+    const canonicalPkgManifest = path.join(dir, 'canonical-package.json');
+    fs.writeFileSync(canonicalPkgManifest, JSON.stringify({ name: '@sea/cli' }), 'utf8');
+    expect(detectCliPackageScope(canonicalPkgManifest)).toBe('@sea');
+
+    for (const tpl of STARTER_TEMPLATES) {
+      const projectDir = path.join(dir, `scoped-${tpl.id}`);
+      const logs: string[] = [];
+      const errors: string[] = [];
+      const code = await runCli(
+        ['create', projectDir, '--mode', tpl.mode, '--template', tpl.id, '--scope', '@sea-fr', '-y'],
+        {
+          log: (m) => logs.push(m),
+          error: (m) => errors.push(m),
+        }
+      );
+
+      expect(code, `Scoped create failed for ${tpl.id}: ${errors.join('\n')}`).toBe(0);
+      expect(logs.join('\n')).toContain('scope: @sea-fr');
+
+      const pkg = JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8'));
+      expect(pkg.devDependencies['@sea-fr/cli']).toBe('^0.1.0');
+      expect(pkg.devDependencies['@sea-fr/types']).toBe('^0.1.0');
+      expect(pkg.devDependencies['@sea-fr/vite-plugin']).toBe('^0.1.0');
+      expect(pkg.devDependencies['@sea-fr/prettier-plugin-sea']).toBe('^0.1.0');
+      expect(pkg.devDependencies['prettier-plugin-sea']).toBeUndefined();
+      expect(Object.keys(pkg.dependencies).some((d) => d.startsWith('@sea/'))).toBe(false);
+
+      const prettierrc = JSON.parse(fs.readFileSync(path.join(projectDir, '.prettierrc'), 'utf8'));
+      expect(prettierrc.plugins).toEqual(['@sea-fr/prettier-plugin-sea']);
+
+      const tsconfig = JSON.parse(fs.readFileSync(path.join(projectDir, 'tsconfig.json'), 'utf8'));
+      expect(tsconfig.compilerOptions.types).toEqual(['@sea-fr/types/sea', '@sea-fr/types/sfc']);
+
+      const viteConfig = fs.readFileSync(path.join(projectDir, 'vite.config.ts'), 'utf8');
+      expect(viteConfig).toContain("import sea from '@sea-fr/vite-plugin'");
+
+      if (tpl.id === 'fullstack-auth-db') {
+        expect(pkg.dependencies['@sea-auth/seakit']).toBe('^0.1.0');
+        expect(pkg.dependencies['sea-auth']).toBe('^0.1.0');
+        expect(fs.readFileSync(path.join(projectDir, 'src/db/index.ts'), 'utf8')).toContain(
+          "from '@sea-fr/env/dynamic/private'"
+        );
+      }
+
+      const lintCode = await runCli(['lint', projectDir], { log: () => {}, error: () => {} });
+      expect(lintCode, `Scoped template ${tpl.id} failed sea lint`).toBe(0);
     }
   });
 });

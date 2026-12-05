@@ -16,8 +16,10 @@ export function isServerOnlySpecifier(specifier: string): boolean {
   const clean = specifier.split('?')[0] ?? specifier;
   if (
     clean === VIRTUAL_ENV_STATIC_PRIVATE ||
+    clean === '@sea-fr/env/static/private' ||
     clean === RESOLVED_ENV_STATIC_PRIVATE ||
     clean === VIRTUAL_ENV_DYNAMIC_PRIVATE ||
+    clean === '@sea-fr/env/dynamic/private' ||
     clean === RESOLVED_ENV_DYNAMIC_PRIVATE ||
     clean === VIRTUAL_SERVER_MANIFEST_ID ||
     clean === RESOLVED_VIRTUAL_SERVER_MANIFEST_ID

@@ -303,7 +303,7 @@ export async function publishFromPublicRepo(rawOpts = {}) {
 function printUsage() {
   console.log(`Usage: node scripts/publish-public.mjs [options]
 
-Publish all 16 @sea-fr/* packages to npm & GitHub directly from https://github.com/sea-fr/sea.
+Publish all 17 @sea-fr/* packages (plus create-sea on npm) directly from https://github.com/sea-fr/sea.
 
 Options:
   --staging               Publish with dist-tag "staging" & prerelease flag (default)

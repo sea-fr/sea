@@ -7,7 +7,7 @@ import './link-workspaces.mjs';
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(rootDir, '..');
 
-const packageOrder = ['types', 'shared', 'server', 'reactivity', 'compiler', 'prettier-plugin', 'dom', 'runtime', 'router', 'kit', 'interop', 'vite-plugin', 'cli', 'language-server', 'testing', 'devtools'];
+const packageOrder = ['types', 'shared', 'server', 'reactivity', 'compiler', 'prettier-plugin', 'dom', 'runtime', 'router', 'kit', 'interop', 'vite-plugin', 'cli', 'create', 'language-server', 'testing', 'devtools'];
 
 for (const name of packageOrder) {
   const pkgDir = path.join(repoRoot, 'packages', name);

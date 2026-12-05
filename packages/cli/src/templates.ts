@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 export type SeaArchitectureMode = 'spa' | 'fullstack';
 
 export type StarterTemplateId =
@@ -14,6 +18,105 @@ export interface StarterTemplateMeta {
   readonly label: string;
   readonly description: string;
   readonly aliases: readonly string[];
+}
+
+export interface BuildTemplateOptions {
+  readonly scope?: string;
+}
+
+export const DEFAULT_CANONICAL_SCOPE = '@sea';
+export const DEFAULT_PUBLIC_SCOPE = '@sea-fr';
+
+const SEA_SCOPED_PACKAGE_NAMES = [
+  'cli',
+  'compiler',
+  'create',
+  'devtools',
+  'dom',
+  'env',
+  'interop',
+  'kit',
+  'language-server',
+  'reactivity',
+  'router',
+  'runtime',
+  'server',
+  'shared',
+  'testing',
+  'types',
+  'vite-plugin',
+] as const;
+
+const SCOPED_SEA_SPECIFIER_RE = new RegExp(
+  `@(?:sea|sea-fr)/(?=(?:${SEA_SCOPED_PACKAGE_NAMES.join('|')})(?=[/"'\`]|$))`,
+  'g'
+);
+const PRETTIER_PLUGIN_SPECIFIER_RE = /(^|['"\`])(?:@[a-z0-9._-]+\/)?prettier-plugin-sea(?=['"\`])/gi;
+const VALID_SCOPE_RE = /^@[a-z0-9][a-z0-9._-]*$/i;
+
+export function normalizePackageScope(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return undefined;
+  if (trimmed.toLowerCase() === 'canonical' || trimmed === '@sea' || trimmed === 'sea') {
+    return DEFAULT_CANONICAL_SCOPE;
+  }
+  const normalized = trimmed.startsWith('@') ? trimmed : `@${trimmed}`;
+  if (!VALID_SCOPE_RE.test(normalized)) {
+    throw new Error(
+      `Invalid Sea package scope "${raw}". Expected an npm scope like "@sea-fr" or "@sea".`
+    );
+  }
+  return normalized;
+}
+
+export function detectCliPackageScope(pkgJsonPath?: string): string {
+  const envScope = normalizePackageScope(process.env.SEA_PACKAGE_SCOPE);
+  if (envScope) {
+    return envScope;
+  }
+
+  const candidates: string[] = [];
+  if (pkgJsonPath) {
+    candidates.push(path.resolve(pkgJsonPath));
+  } else {
+    try {
+      const selfDir = path.dirname(fileURLToPath(import.meta.url));
+      candidates.push(path.resolve(selfDir, '..', 'package.json'));
+      candidates.push(path.resolve(selfDir, '..', '..', 'package.json'));
+    } catch {
+      // Fallback when bundled without file URL
+    }
+  }
+
+  for (const candidate of candidates) {
+    try {
+      if (!fs.existsSync(candidate)) continue;
+      const pkg = JSON.parse(fs.readFileSync(candidate, 'utf8')) as { name?: unknown };
+      if (typeof pkg.name === 'string' && pkg.name.startsWith('@')) {
+        const slashIdx = pkg.name.indexOf('/');
+        if (slashIdx > 1) {
+          const scope = normalizePackageScope(pkg.name.slice(0, slashIdx));
+          if (scope) return scope;
+        }
+      }
+    } catch {
+      // Ignore malformed/unreadable manifest and check next candidate
+    }
+  }
+
+  return DEFAULT_CANONICAL_SCOPE;
+}
+
+export function rewriteTemplatePackageScope(content: string, scope: string): string {
+  const normalized = normalizePackageScope(scope) ?? DEFAULT_CANONICAL_SCOPE;
+  const targetPrettier =
+    normalized === DEFAULT_CANONICAL_SCOPE
+      ? 'prettier-plugin-sea'
+      : `${normalized}/prettier-plugin-sea`;
+  return content
+    .replace(SCOPED_SEA_SPECIFIER_RE, `${normalized}/`)
+    .replace(PRETTIER_PLUGIN_SPECIFIER_RE, `$1${targetPrettier}`);
 }
 
 export const STARTER_TEMPLATES: readonly StarterTemplateMeta[] = [
@@ -161,6 +264,20 @@ function sq(value: string): string {
 }
 
 export function buildTemplateFiles(
+  templateId: StarterTemplateId,
+  projectName: string,
+  options: BuildTemplateOptions = {}
+): Record<string, string> {
+  const scope = normalizePackageScope(options.scope) ?? detectCliPackageScope();
+  const rawFiles = buildCanonicalTemplateFiles(templateId, projectName);
+  const rewritten: Record<string, string> = {};
+  for (const [relPath, content] of Object.entries(rawFiles)) {
+    rewritten[relPath] = rewriteTemplatePackageScope(content, scope);
+  }
+  return rewritten;
+}
+
+function buildCanonicalTemplateFiles(
   templateId: StarterTemplateId,
   projectName: string
 ): Record<string, string> {

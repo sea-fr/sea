@@ -21,26 +21,32 @@ Sea compiles `.sea` Single-File Components (`<script>`, `<template>`, `<style>`)
 
 ## Quick Start
 
-Scaffold a new SPA or fullstack Sea project interactively with `@sea/cli`:
+Scaffold a new SPA or fullstack Sea project immediately using `create-sea` / `@sea-fr/create` (preconfigured with `@sea-fr/*` packages for zero-404 `npm install`):
 
 ```bash
-npx sea create my-app
+npm create sea@latest my-app
+# or via the scoped organization initializer:
+npm create @sea-fr@latest my-app
+
 cd my-app
 npm install
 npm run dev
 ```
 
-Or select a starter preset directly:
+Or select a starter preset directly (passing `--scope @sea-fr` or `--scope @sea` if using `@sea/cli` directly):
 
 ```bash
 # Minimal SPA
-npx sea create my-spa --mode spa --yes
+npm create sea@latest my-spa -- --mode spa --yes
 
-# Multi-page SPA dashboard with @sea/router & Tailwind v4
-npx sea create ops-panel --template spa-dashboard
+# Multi-page SPA dashboard with @sea-fr/router & Tailwind v4
+npm create sea@latest ops-panel -- --template spa-dashboard
 
 # Fullstack SSR with SeaKit, Tailwind v4, sea-auth & Drizzle ORM
-npx sea create saas-app --template fullstack-auth-db
+npm create sea@latest saas-app -- --template fullstack-auth-db
+
+# Or invoke the CLI package directly (auto-detects @sea-fr when installed as @sea-fr/cli)
+npx @sea-fr/cli create my-app
 ```
 
 See [templates/README.md](./templates/README.md) for the complete starter matrix.
@@ -97,6 +103,7 @@ All libraries live under [`packages/`](./packages) and publish to npm cleanly as
 | [`@sea/kit`](./packages/kit) | `0.1.0` | Fullstack SeaKit runtime, SSG prerender, edge middleware & platform adapters | `packages/kit` |
 | [`@sea/vite-plugin`](./packages/vite-plugin) | `0.1.0` | Vite integration, virtual CSS modules, HMR, image asset queries | `packages/vite-plugin` |
 | [`@sea/cli`](./packages/cli) | `0.1.0` | CLI (`sea create`, `dev`, `build`, `preview`, `check`, `format`, `lint`) | `packages/cli` |
+| [`@sea/create`](./packages/create) | `0.1.0` | Project initializer meta-package (`@sea-fr/create` & `create-sea` for `npm create sea@latest`) | `packages/create` |
 | [`@sea/devtools`](./packages/devtools) | `0.1.0` | Signal graph DAG inspector, live state mutation, timeline ring-buffer & cycle diagnostics | `packages/devtools` |
 | [`@sea/testing`](./packages/testing) | `0.1.0` | Official test suite: `renderSea`, accessible queries, `userEvent`, `mockRouter` & SSR helpers | `packages/testing` |
 | [`@sea/interop`](./packages/interop) | `0.1.0` | Optional Web Components (`defineSeaElement`) & third-party adapters | `packages/interop` |
@@ -131,7 +138,7 @@ Requirements: **Node.js >= 20** (tested on Node 22) and `npm >= 10` (or `pnpm`).
 # Install dependencies & link workspace packages
 npm install
 
-# Build all 16 packages in topological dependency order
+# Build all 17 packages in topological dependency order
 npm run build:packages
 
 # Type-check and run the full test suite

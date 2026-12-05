@@ -99,6 +99,9 @@
       "@sea/cli": [
         "./packages/cli/src/index.ts"
       ],
+      "@sea/create": [
+        "./packages/create/src/index.ts"
+      ],
       "@sea/language-server": [
         "./packages/language-server/src/index.ts"
       ],

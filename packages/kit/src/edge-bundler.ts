@@ -103,11 +103,15 @@ function resolveWorkspaceSeaSpecifier(
   specifier: string,
   kitPkgRoot: string
 ): string | undefined {
-  if (!specifier.startsWith('@sea/')) {
+  let withoutScope = '';
+  if (specifier.startsWith('@sea/')) {
+    withoutScope = specifier.slice('@sea/'.length);
+  } else if (specifier.startsWith('@sea-fr/')) {
+    withoutScope = specifier.slice('@sea-fr/'.length);
+  } else {
     return undefined;
   }
 
-  const withoutScope = specifier.slice('@sea/'.length);
   const slashIdx = withoutScope.indexOf('/');
   const pkgName = slashIdx === -1 ? withoutScope : withoutScope.slice(0, slashIdx);
   const subpath = slashIdx === -1 ? 'index' : withoutScope.slice(slashIdx + 1);
@@ -148,7 +152,7 @@ function tryResolveBareEsm(specifier: string, baseUrls: readonly string[]): stri
  */
 export function assertEdgeCleanOutput(code: string, targetLabel: string): void {
   const forbiddenImportRe =
-    /(?:^|[\n;])\s*(?:import|export)\s+(?:[^'"\n;]*?\sfrom\s*)?['"](node:[^'"]+|@sea\/[^'"]+)['"]|\bimport\(\s*['"](node:[^'"]+|@sea\/[^'"]+)['"]\s*\)|\brequire\(\s*['"](node:[^'"]+|@sea\/[^'"]+)['"]\s*\)/gm;
+    /(?:^|[\n;])\s*(?:import|export)\s+(?:[^'"\n;]*?\sfrom\s*)?['"](node:[^'"]+|@(?:sea|sea-fr)\/[^'"]+)['"]|\bimport\(\s*['"](node:[^'"]+|@(?:sea|sea-fr)\/[^'"]+)['"]\s*\)|\brequire\(\s*['"](node:[^'"]+|@(?:sea|sea-fr)\/[^'"]+)['"]\s*\)/gm;
 
   const offenders = new Set<string>();
   let match: RegExpExecArray | null;
@@ -172,7 +176,7 @@ export function assertEdgeCleanOutput(code: string, targetLabel: string): void {
  * into a self-contained ESM artifact with zero `node:*` imports and zero bare `@sea/*` imports.
  */
 function setupSeaDynamicEnvResolvers(build: import('esbuild').PluginBuild): void {
-  build.onResolve({ filter: /^@sea\/env\/dynamic\/(?:private|public)$/ }, (args) => {
+  build.onResolve({ filter: /^@(?:sea|sea-fr)\/env\/dynamic\/(?:private|public)$/ }, (args) => {
     return {
       path: args.path,
       namespace: 'sea-env-dynamic',
@@ -238,7 +242,7 @@ export async function bundleEdgeMiddleware(
     target: 'es2022',
     mainFields: ['module', 'main'],
     conditions: ['bun', 'node', 'module', 'import', 'default'],
-    external: ['node:*', 'bun:*', '@sea/*'],
+    external: ['node:*', 'bun:*', '@sea/*', '@sea-fr/*'],
     write: true,
     plugins: [
       {
@@ -337,7 +341,12 @@ export async function prebundleEdgeEntry(
     for (const outputMeta of Object.values(result.metafile.outputs)) {
       for (const imp of outputMeta.imports) {
         if (imp.external) {
-          if (imp.path.startsWith('node:') || isBuiltin(imp.path) || imp.path.startsWith('@sea/')) {
+          if (
+            imp.path.startsWith('node:') ||
+            isBuiltin(imp.path) ||
+            imp.path.startsWith('@sea/') ||
+            imp.path.startsWith('@sea-fr/')
+          ) {
             throw new Error(
               `[@sea/kit/edge-bundler] Unbundled external import "${imp.path}" remained in Edge output "${outFile}".`
             );

@@ -1,6 +1,6 @@
 # Publishing, Changesets & Dual-Repo Sync Guide
 
-This guide documents how Sea Framework manages open-source synchronization (`https://github.com/sea-fr/sea`), 2-way Pull Request mirroring back into the private monorepo, automated PR code & security audits, Changeset release management, and publishing all **16 packages** under the **`@sea-fr/*`** scope to **npm** and **GitHub Packages**.
+This guide documents how Sea Framework manages open-source synchronization (`https://github.com/sea-fr/sea`), 2-way Pull Request mirroring back into the private monorepo, automated PR code & security audits, Changeset release management, and publishing all **17 packages** under the **`@sea-fr/*`** scope (plus the unscoped `create-sea` initializer on npm) to **npm** and **GitHub Packages**.
 
 ---
 
@@ -8,7 +8,7 @@ This guide documents how Sea Framework manages open-source synchronization (`htt
 
 The public repository mirrors **only**:
 
-- All 16 publishable library packages under `packages/*`
+- All 17 publishable library packages under `packages/*`
 - Technical documentation (`docs/`, `README.md`, `CHANGELOG.md`, `templates/`, `editors/`, `benchmarks/`)
 - Runnable standalone examples under `examples/`
 - Open-source compliance & governance files (`LICENSE`, `NOTICE`, `GOVERNANCE.md`, `MAINTAINERS.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, `.editorconfig`, `.changeset/`, `.github/`)
@@ -79,15 +79,15 @@ npm run changeset:add -- --pkg @sea-fr/compiler,@sea-fr/cli --bump minor --summa
 # 2. Preview which packages and dependents will bump
 npm run changeset:status
 
-# 3. Apply version bumps, update internal dependencies & changelogs, rebuild all 16 packages
+# 3. Apply version bumps, update internal dependencies & changelogs, rebuild all 17 packages
 npm run changeset:version
 
-# 4. Preview or publish all @sea-fr/* packages to npm and GitHub Releases + GitHub Packages
+# 4. Preview or publish all @sea-fr/* packages (and create-sea on npm) to npm and GitHub Releases + GitHub Packages
 npm run changeset:publish -- --dry-run
 NPM_TOKEN=<token> GITHUB_TOKEN=<token> npm run changeset:publish
 ```
 
-> Both `@sea/<name>` and `@sea-fr/<name>` package names are accepted in `.changeset/*.md` frontmatter. During publishing, `scripts/prepare-publish.mjs` rewrites compiled specifier imports inside staged `dist/**/*.{js,mjs,cjs,d.ts}` files from `@sea/*` to `@sea-fr/*` automatically so workspace builds remain intact.
+> Both `@sea/<name>` and `@sea-fr/<name>` package names are accepted in `.changeset/*.md` frontmatter. During publishing, `scripts/prepare-publish.mjs` rewrites compiled specifier imports inside staged `dist/**/*.{js,mjs,cjs,d.ts}` files from `@sea/*` to `@sea-fr/*` automatically so workspace builds remain intact. When publishing `@sea-fr/*` to npmjs.org, `scripts/prepare-publish.mjs` also stages the unscoped `create-sea` initializer alias (`npm create sea@latest`) alongside `@sea-fr/create` (`npm create @sea-fr@latest`).
 
 ---
 

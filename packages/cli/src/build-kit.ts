@@ -175,6 +175,14 @@ export async function buildFullstackProject(
     '@sea/router',
     '@sea/kit',
     '@sea/types',
+    '@sea-fr/shared',
+    '@sea-fr/reactivity',
+    '@sea-fr/dom',
+    '@sea-fr/runtime',
+    '@sea-fr/server',
+    '@sea-fr/router',
+    '@sea-fr/kit',
+    '@sea-fr/types',
   ];
   const isExternalSeaRuntime = (id: string): boolean =>
     SSR_EXTERNAL_SEA_PKGS.some((pkg) => id === pkg || id.startsWith(`${pkg}/`));

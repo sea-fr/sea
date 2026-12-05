@@ -5,20 +5,25 @@ Official command-line interface (`sea`) for **Sea Framework**: project creation 
 ## Installation
 
 ```bash
-npm install -D @sea/cli
+npm install -D @sea-fr/cli
 ```
 
 Or scaffold a new app directly without pre-installing:
 
 ```bash
-npx sea create my-app
+npm create sea@latest my-app
+# or scoped initializer / CLI directly:
+npm create @sea-fr@latest my-app
+npx @sea-fr/cli create my-app
 ```
+
+> **Scope auto-detection:** `@sea-fr/cli` automatically scaffolds projects using `@sea-fr/*` dependencies (including `@sea-fr/prettier-plugin-sea` and `@sea-fr/types`). Override anytime via `--scope <scope>` (for example `--scope @sea-fr` or `--scope @sea`).
 
 ## Commands
 
 | Command | Description |
 | :--- | :--- |
-| `sea create <dir>` | Interactive (or flag-driven) SPA & Fullstack project generator |
+| `sea create <dir>` | Interactive (or flag-driven) SPA & Fullstack project generator (`--scope`, `--mode`, `--template`) |
 | `sea dev [root]` | Start Vite dev server with `.sea` HMR and dev SSR middleware |
 | `sea build [root]` | Build SPA or fullstack SeaKit app (`--adapter auto\|node\|cloudflare\|vercel`) |
 | `sea preview [root]` | Preview production build locally |

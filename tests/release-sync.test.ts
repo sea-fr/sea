@@ -73,7 +73,8 @@ describe('Public Repository Sync & Release Publishing', () => {
     expect(result.remoteUrl).toBe(DEFAULT_REMOTE_URL);
     expect(DEFAULT_REMOTE_URL).toBe('https://github.com/sea-fr/sea.git');
     expect(result.packageCount).toBe(PACKAGE_ORDER.length);
-    expect(PACKAGE_ORDER.length).toBe(16);
+    expect(PACKAGE_ORDER.length).toBe(17);
+    expect(PACKAGE_ORDER).toContain('create');
 
     // Open-source, docs, and VS Code extension source assets present
     for (const file of [
@@ -224,12 +225,20 @@ describe('Public Repository Sync & Release Publishing', () => {
       scope: '@sea-fr',
       prerelease: 'staging.1',
       registry: 'https://npm.pkg.github.com',
+      includeCreateSeaAlias: true,
     });
 
     try {
-      expect(stagedMap.size).toBe(16);
+      expect(stagedMap.size).toBe(18);
       const cli = stagedMap.get('@sea-fr/cli');
+      const createScoped = stagedMap.get('@sea-fr/create');
+      const createAlias = stagedMap.get('create-sea');
       expect(cli).toBeDefined();
+      expect(createScoped).toBeDefined();
+      expect(createScoped!.pkgJson.dependencies['@sea-fr/cli']).toBe('0.1.0-staging.1');
+      expect(createAlias).toBeDefined();
+      expect(createAlias!.pkgJson.dependencies['@sea-fr/cli']).toBe('0.1.0-staging.1');
+      expect(createAlias!.pkgJson.bin['create-sea']).toBe('./dist/bin.mjs');
       expect(cli!.pkgJson.version).toBe('0.1.0-staging.1');
       expect(cli!.pkgJson.publishConfig.registry).toBe('https://npm.pkg.github.com');
       expect(cli!.pkgJson.dependencies['@sea-fr/compiler']).toBe('0.1.0-staging.1');
@@ -241,6 +250,13 @@ describe('Public Repository Sync & Release Publishing', () => {
         const distContent = fs.readFileSync(stagedCliDist, 'utf8');
         expect(distContent).toContain('@sea-fr/');
         expect(distContent).not.toMatch(/['"]@sea\/(?:compiler|shared|vite-plugin)['"]/);
+      }
+
+      const stagedCreateDist = path.join(createAlias!.pkgDir, 'dist', 'index.mjs');
+      if (fs.existsSync(stagedCreateDist)) {
+        const createDistContent = fs.readFileSync(stagedCreateDist, 'utf8');
+        expect(createDistContent).toContain('@sea-fr/cli');
+        expect(createDistContent).not.toContain("'@sea/cli'");
       }
 
       // Source workspace package.json & dist untouched
@@ -992,7 +1008,7 @@ describe('Public Repository Sync & Release Publishing', () => {
 
     expect(() => parsePublicPublishArgs(['--prod', '--tag', 'staging'])).toThrow(/Refusing --prod/);
 
-    // Dry-run dual publish across all 16 @sea-fr/* packages without touching workspace files
+    // Dry-run dual publish across all 17 @sea-fr/* packages (plus create-sea on npm) without touching workspace files
     const artifactsOut = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-pub-public-'));
     tempDirs.push(artifactsOut);
 
@@ -1012,11 +1028,16 @@ describe('Public Repository Sync & Release Publishing', () => {
 
     expect(dryResult.repo).toBe('sea-fr/sea');
     expect(dryResult.scope).toBe('@sea-fr');
-    expect(dryResult.npmResults).toHaveLength(16);
+    expect(dryResult.npmResults).toHaveLength(18);
     expect(dryResult.npmResults![0].name).toMatch(/^@sea-fr\//);
+    expect(dryResult.npmResults!.some((r: { name: string }) => r.name === '@sea-fr/create')).toBe(true);
+    expect(dryResult.npmResults!.some((r: { name: string }) => r.name === 'create-sea')).toBe(true);
     expect(dryResult.githubResult?.syncResult).toBeNull();
-    expect(dryResult.githubResult?.publishedPackages).toHaveLength(16);
+    expect(dryResult.githubResult?.publishedPackages).toHaveLength(17);
     expect(dryResult.githubResult?.publishedPackages![0].name).toMatch(/^@sea-fr\//);
+    expect(
+      dryResult.githubResult?.publishedPackages!.some((r: { name: string }) => r.name === 'create-sea')
+    ).toBe(false);
     expect(dryResult.githubResult?.releaseInfo?.assets).toContain('SHA256SUMS.txt');
     expect(dryResult.githubResult?.releaseInfo?.assets).toContain('release-manifest.json');
     expect(
