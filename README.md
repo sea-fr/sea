@@ -2,6 +2,13 @@
 
 **Compiler-first, fine-grained reactive TypeScript UI & fullstack framework — built without a Virtual DOM.**
 
+<p align="left">
+  <a href="https://github.com/sea-fr/sea/actions/workflows/ci.yml"><img src="https://github.com/sea-fr/sea/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
+  <a href="https://www.npmjs.com/package/@sea-fr/runtime"><img src="https://img.shields.io/npm/v/@sea-fr/runtime.svg?style=flat-square&color=cyan" alt="npm version"></a>
+  <a href="https://github.com/sea-fr/sea/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square" alt="License"></a>
+  <a href="https://sea.web.id"><img src="https://img.shields.io/badge/scope-%40sea--fr-cyan.svg?style=flat-square" alt="Scope"></a>
+</p>
+
 🌐 **Official Website & Docs:** [https://sea.web.id](https://sea.web.id)  
 📦 **GitHub Repository:** [https://github.com/sea-fr/sea](https://github.com/sea-fr/sea)
 

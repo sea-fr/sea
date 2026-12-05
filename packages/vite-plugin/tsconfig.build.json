@@ -5,6 +5,8 @@
     "outDir": "dist",
     "emitDeclarationOnly": true,
     "noEmit": false,
+    "allowImportingTsExtensions": true,
+    "moduleResolution": "bundler",
     "paths": {
       "@sea/compiler": ["../compiler/dist/index.d.ts"],
       "@sea/shared": ["../shared/dist/index.d.ts"],
