@@ -1,0 +1,101 @@
+{
+  "name": "@sea/kit",
+  "version": "0.1.0",
+  "description": "Full-stack SeaKit runtime, HTTP handler, SSG prerender crawler, and official deployment adapters (Node, Static, Bun, Deno, Cloudflare, Vercel, Netlify, Auto).",
+  "license": "MIT",
+  "author": "Sea Framework Authors",
+  "homepage": "https://github.com/sea-fr/sea/tree/main/packages/kit#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sea-fr/sea.git",
+    "directory": "packages/kit"
+  },
+  "bugs": {
+    "url": "https://github.com/sea-fr/sea/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "keywords": ["sea", "seakit", "fullstack", "ssr", "ssg", "edge", "adapters"],
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    },
+    "./edge": {
+      "types": "./dist/edge.d.ts",
+      "import": "./dist/edge.mjs"
+    },
+    "./adapter-node": {
+      "types": "./dist/adapter-node.d.ts",
+      "import": "./dist/adapter-node.mjs"
+    },
+    "./adapter-static": {
+      "types": "./dist/adapter-static.d.ts",
+      "import": "./dist/adapter-static.mjs"
+    },
+    "./adapter-bun": {
+      "types": "./dist/adapter-bun.d.ts",
+      "import": "./dist/adapter-bun.mjs"
+    },
+    "./adapter-deno": {
+      "types": "./dist/adapter-deno.d.ts",
+      "import": "./dist/adapter-deno.mjs"
+    },
+    "./adapter-cloudflare": {
+      "types": "./dist/adapter-cloudflare.d.ts",
+      "import": "./dist/adapter-cloudflare.mjs"
+    },
+    "./adapter-vercel": {
+      "types": "./dist/adapter-vercel.d.ts",
+      "import": "./dist/adapter-vercel.mjs"
+    },
+    "./adapter-netlify": {
+      "types": "./dist/adapter-netlify.d.ts",
+      "import": "./dist/adapter-netlify.mjs"
+    },
+    "./adapter-auto": {
+      "types": "./dist/adapter-auto.d.ts",
+      "import": "./dist/adapter-auto.mjs"
+    }
+  },
+  "seaPlatform": "node",
+  "seaSubpaths": [
+    { "name": "edge", "platform": "neutral" },
+    { "name": "adapter-node", "platform": "node" },
+    { "name": "adapter-static", "platform": "node" },
+    { "name": "adapter-bun", "platform": "node" },
+    { "name": "adapter-deno", "platform": "node" },
+    { "name": "adapter-cloudflare", "platform": "node" },
+    { "name": "adapter-vercel", "platform": "node" },
+    { "name": "adapter-netlify", "platform": "node" },
+    { "name": "adapter-auto", "platform": "node" }
+  ],
+  "files": ["dist", "README.md", "LICENSE"],
+  "dependencies": {
+    "@sea/router": "0.1.0",
+    "@sea/server": "0.1.0",
+    "@sea/shared": "0.1.0"
+  },
+  "peerDependencies": {
+    "esbuild": ">=0.20.0"
+  },
+  "peerDependenciesMeta": {
+    "esbuild": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

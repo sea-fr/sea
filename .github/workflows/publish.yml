@@ -1,0 +1,187 @@
+name: Publish Packages & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Release target (all-staging, staging-npm, github-packages, production-npm, vscode-marketplace, open-vsx, vscode-all, all)'
+        required: true
+        type: choice
+        default: 'all-staging'
+        options:
+          - all-staging
+          - staging-npm
+          - github-packages
+          - production-npm
+          - vscode-marketplace
+          - open-vsx
+          - vscode-all
+          - all
+      dry_run:
+        description: 'Validate, pack tarballs/.vsix, and preview publish without uploading'
+        required: false
+        type: boolean
+        default: false
+      npm_tag:
+        description: 'npm dist-tag (defaults to staging for staging targets, latest for production)'
+        required: false
+        type: string
+        default: ''
+      staging_registry:
+        description: 'Optional custom staging npm registry URL (defaults to registry.npmjs.org)'
+        required: false
+        type: string
+        default: ''
+      apply_changeset:
+        description: 'Apply pending .changeset/*.md version bumps and CHANGELOG updates before packing & publishing'
+        required: false
+        type: boolean
+        default: false
+      changeset_snapshot:
+        description: 'Optional snapshot tag (e.g. staging) when running changeset:version without consuming markdown files'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+
+jobs:
+  release:
+    name: Build, Pack & Publish Sea Packages + VS Code Extension
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Apply Changeset version bumps (if enabled)
+        if: github.event_name == 'workflow_dispatch' && inputs.apply_changeset == true
+        run: |
+          ARGS="version --skip-build"
+          if [ -n "${{ inputs.changeset_snapshot }}" ]; then
+            ARGS="$ARGS --snapshot ${{ inputs.changeset_snapshot }}"
+          fi
+          node scripts/changeset.mjs $ARGS
+
+      - name: Build all 16 packages in topological order
+        run: npm run build:packages
+
+      - name: Typecheck & run full test suite
+        run: |
+          npm run lint
+          npm test
+
+      - name: Pack release tarballs & SHA256SUMS
+        run: node scripts/prepare-publish.mjs --pack --skip-build --out-dir .release-artifacts
+
+      - name: Package self-contained VS Code Extension (.vsix)
+        run: |
+          ARGS="--out-dir .release-artifacts"
+          if [ "${{ inputs.target }}" = "all-staging" ] || contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next'); then
+            ARGS="$ARGS --pre-release"
+          fi
+          node scripts/build-vscode-extension.mjs $ARGS
+
+      - name: Upload release tarballs & VSIX artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: sea-release-artifacts
+          path: .release-artifacts/*
+          retention-days: 30
+
+      - name: Publish @sea-fr/* to Staging npm
+        if: |
+          (github.event_name == 'workflow_dispatch' && (inputs.target == 'staging-npm' || inputs.target == 'all-staging')) ||
+          (startsWith(github.ref, 'refs/tags/v') && (contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next')))
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_STAGING_REGISTRY: ${{ inputs.staging_registry }}
+        run: |
+          ARGS="--staging --scope @sea-fr --skip-build"
+          if [ -n "${{ inputs.npm_tag }}" ]; then ARGS="$ARGS --tag ${{ inputs.npm_tag }}"; fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          node scripts/publish-npm.mjs $ARGS
+
+      - name: Publish @sea-fr/* to GitHub Packages
+        if: |
+          (github.event_name == 'workflow_dispatch' && (inputs.target == 'github-packages' || inputs.target == 'all-staging' || inputs.target == 'all')) ||
+          startsWith(github.ref, 'refs/tags/v')
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ARGS="--packages --no-sync --skip-build"
+          if [ "${{ inputs.target }}" = "all-staging" ] || contains(github.ref, '-staging'); then
+            ARGS="$ARGS --prerelease --npm-tag staging"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          node scripts/publish-github.mjs $ARGS
+
+      - name: Publish @sea-fr/* to Production npmjs.org
+        if: |
+          (github.event_name == 'workflow_dispatch' && (inputs.target == 'production-npm' || inputs.target == 'all')) ||
+          (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-staging') && !contains(github.ref, '-rc') && !contains(github.ref, '-next'))
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          ARGS="--prod --scope @sea-fr --skip-build --provenance"
+          if [ -n "${{ inputs.npm_tag }}" ]; then ARGS="$ARGS --tag ${{ inputs.npm_tag }}"; fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          node scripts/publish-npm.mjs $ARGS
+
+      - name: Publish VS Code Extension to VS Code Marketplace
+        if: |
+          (github.event_name == 'workflow_dispatch' && (inputs.target == 'vscode-marketplace' || inputs.target == 'vscode-all' || inputs.target == 'all')) ||
+          startsWith(github.ref, 'refs/tags/v')
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          ARGS="--marketplace --skip-build --out-dir .release-artifacts"
+          if contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next'); then
+            ARGS="$ARGS --pre-release"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          node scripts/publish-vscode.mjs $ARGS
+
+      - name: Publish VS Code Extension to Open VSX Registry
+        if: |
+          (github.event_name == 'workflow_dispatch' && (inputs.target == 'open-vsx' || inputs.target == 'vscode-all' || inputs.target == 'all')) ||
+          startsWith(github.ref, 'refs/tags/v')
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          ARGS="--ovsx --skip-build --out-dir .release-artifacts"
+          if contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next'); then
+            ARGS="$ARGS --pre-release"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          node scripts/publish-vscode.mjs $ARGS
+
+      - name: Create GitHub Release (tags)
+        if: startsWith(github.ref, 'refs/tags/v') && inputs.dry_run != true
+        uses: softprops/action-gh-release@v3
+        with:
+          prerelease: ${{ contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next') }}
+          generate_release_notes: true
+          files: |
+            .release-artifacts/*.tgz
+            .release-artifacts/*.vsix
+            .release-artifacts/*.vsix.sha256
+            .release-artifacts/SHA256SUMS.txt
+            .release-artifacts/release-manifest.json

@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@sea/shared": ["../shared/src/index.ts"],
+      "@sea/reactivity": ["../reactivity/src/index.ts"],
+      "@sea/dom": ["../dom/src/index.ts"],
+      "@sea/runtime": ["../runtime/src/index.ts"],
+      "@sea/server": ["../server/src/index.ts"],
+      "@sea/types": ["../types/src/index.ts"],
+      "@sea/router/discovery": ["./src/discovery.ts"],
+      "@sea/router/server": ["./src/server.ts"],
+      "@sea/router": ["./src/index.ts"]
+    }
+  },
+  "include": ["src", "tests"]
+}

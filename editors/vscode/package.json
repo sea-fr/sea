@@ -1,0 +1,136 @@
+{
+  "name": "sea-vscode",
+  "displayName": "Sea for Visual Studio Code",
+  "description": "Official Visual Studio Code extension for Sea Single File Components (.sea) — syntax highlighting, LSP completions, hover docs, formatting, and diagnostics.",
+  "version": "0.1.0",
+  "publisher": "sea-fr",
+  "author": {
+    "name": "Sea Framework Authors"
+  },
+  "license": "MIT",
+  "qna": "marketplace",
+  "icon": "images/sea-icon.png",
+  "galleryBanner": {
+    "color": "#09111e",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sea-fr/sea.git",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://github.com/sea-fr/sea/tree/main/editors/vscode#readme",
+  "bugs": {
+    "url": "https://github.com/sea-fr/sea/issues"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Linters",
+    "Formatters"
+  ],
+  "keywords": [
+    "sea",
+    "framework",
+    "sfc",
+    "reactivity",
+    "signals",
+    "lsp",
+    "compiler"
+  ],
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "activationEvents": [
+    "onLanguage:sea",
+    "workspaceContains:**/*.sea"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "sea",
+        "aliases": [
+          "Sea",
+          "sea"
+        ],
+        "extensions": [
+          ".sea"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/sea-icon.png",
+          "dark": "./images/sea-icon.png"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "sea",
+        "scopeName": "source.sea",
+        "path": "./syntaxes/sea.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.script.sea": "typescript",
+          "meta.style.sea": "css",
+          "meta.template.sea": "html"
+        }
+      }
+    ],
+    "snippets": [
+      {
+        "language": "sea",
+        "path": "./snippets/sea.code-snippets"
+      }
+    ],
+    "commands": [
+      {
+        "command": "sea.restartServer",
+        "title": "Sea: Restart Language Server",
+        "category": "Sea"
+      },
+      {
+        "command": "sea.formatDocument",
+        "title": "Sea: Format Active File",
+        "category": "Sea"
+      }
+    ],
+    "configuration": {
+      "type": "object",
+      "title": "Sea Configuration",
+      "properties": {
+        "sea.languageServer.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the Sea Language Server for diagnostics, completions, and hover documentation."
+        },
+        "sea.format.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable formatting for .sea files using prettier-plugin-sea."
+        },
+        "sea.format.singleQuote": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use single quotes instead of double quotes when formatting script blocks."
+        },
+        "sea.format.semi": {
+          "type": "boolean",
+          "default": true,
+          "description": "Print semicolons at the ends of statements."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-vscode-extension.mjs --skip-vsix",
+    "package": "node ../../scripts/build-vscode-extension.mjs",
+    "publish:marketplace": "node ../../scripts/publish-vscode.mjs --marketplace",
+    "publish:ovsx": "node ../../scripts/publish-vscode.mjs --ovsx",
+    "publish": "node ../../scripts/publish-vscode.mjs --all"
+  },
+  "dependencies": {
+    "@sea/compiler": "workspace:*",
+    "@sea/language-server": "workspace:*",
+    "prettier-plugin-sea": "workspace:*"
+  }
+}

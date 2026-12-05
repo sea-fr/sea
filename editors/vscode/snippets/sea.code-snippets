@@ -1,0 +1,144 @@
+{
+  "Sea SFC Template": {
+    "prefix": "sea-sfc",
+    "body": [
+      "<script>",
+      "  let count = state(0);",
+      "",
+      "  function increment() {",
+      "    count++;",
+      "  }",
+      "</script>",
+      "",
+      "<template>",
+      "  <div class=\"${1:p-4}\">",
+      "    <button :onclick=\"increment\" class=\"${2:px-4 py-2 bg-cyan-500 text-white rounded}\">",
+      "      Count: {count}",
+      "    </button>",
+      "  </div>",
+      "</template>",
+      "",
+      "<style>",
+      "  /* Scoped styles */",
+      "</style>"
+    ],
+    "description": "Scaffold a complete Sea Single File Component (.sea)"
+  },
+  "Sea State": {
+    "prefix": "sea-state",
+    "body": [
+      "let ${1:value} = state(${2:initialValue});"
+    ],
+    "description": "Declare fine-grained reactive state"
+  },
+  "Sea Derived": {
+    "prefix": "sea-derive",
+    "body": [
+      "let ${1:doubled} = derive(() => ${2:expression});"
+    ],
+    "description": "Declare computed derived state"
+  },
+  "Sea Effect": {
+    "prefix": "sea-effect",
+    "body": [
+      "effect(() => {",
+      "  ${1:// reactive side-effect}",
+      "});"
+    ],
+    "description": "Run an automatic reactive effect"
+  },
+  "Sea Props": {
+    "prefix": "sea-props",
+    "body": [
+      "const { ${1:title = 'Default'} } = props<{ ${2:title?: string} }>();"
+    ],
+    "description": "Declare component props"
+  },
+  "Sea Bindable": {
+    "prefix": "sea-bindable",
+    "body": [
+      "let ${1:value} = bindable(${2:initialValue});"
+    ],
+    "description": "Declare two-way bindable prop"
+  },
+  "Sea Resource": {
+    "prefix": "sea-resource",
+    "body": [
+      "const [${1:data}, { mutate, refetch }] = createResource(async () => {",
+      "  const res = await fetch('${2:/api/endpoint}');",
+      "  return res.json();",
+      "});"
+    ],
+    "description": "Create an async data resource"
+  },
+  "Sea Optimistic": {
+    "prefix": "sea-optimistic",
+    "body": [
+      "const [${1:optimisticState}, ${2:setOptimistic}] = optimistic(",
+      "  () => ${3:sourceState},",
+      "  (current, action) => ${4:reducer}",
+      ");"
+    ],
+    "description": "Declare optimistic UI state"
+  },
+  "Sea If Block": {
+    "prefix": "sea-if",
+    "body": [
+      "{#if ${1:condition}}",
+      "  ${0}",
+      "{/if}"
+    ],
+    "description": "Conditional {#if} block"
+  },
+  "Sea If Else Block": {
+    "prefix": "sea-ifelse",
+    "body": [
+      "{#if ${1:condition}}",
+      "  ${2}",
+      "{:else}",
+      "  ${0}",
+      "{/if}"
+    ],
+    "description": "Conditional {#if ... :else} block"
+  },
+  "Sea Each Block": {
+    "prefix": "sea-each",
+    "body": [
+      "{#each ${1:items} as ${2:item} (${2:item}.${3:id})}",
+      "  <div :key=\"${2:item}.${3:id}\">",
+      "    {${2:item}.${4:name}}",
+      "  </div>",
+      "{/each}"
+    ],
+    "description": "Keyed list iteration {#each}"
+  },
+  "Sea Await Block": {
+    "prefix": "sea-await",
+    "body": [
+      "{#await ${1:promise}}",
+      "  <p>Loading...</p>",
+      "{:then ${2:data}}",
+      "  <div>{${2:data}}</div>",
+      "{:catch ${3:error}}",
+      "  <p class=\"text-red-500\">{${3:error}.message}</p>",
+      "{/await}"
+    ],
+    "description": "Declarative {#await} block"
+  },
+  "Sea Action Directive": {
+    "prefix": "sea-use",
+    "body": [
+      "use:${1:actionName}={${2:params}}"
+    ],
+    "description": "Attach a DOM action directive"
+  },
+  "Sea Island": {
+    "prefix": "sea-island",
+    "body": [
+      "<Island client:${1|load,idle,visible,media|}={${2}}>",
+      "  ${0}",
+      "</Island>"
+    ],
+    "description": "Declare an interactive Island with selective hydration"
+  }
+}

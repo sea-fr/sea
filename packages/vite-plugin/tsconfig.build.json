@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "paths": {
+      "@sea/compiler": ["../compiler/dist/index.d.ts"],
+      "@sea/shared": ["../shared/dist/index.d.ts"],
+      "@sea/server": ["../server/dist/index.d.ts"],
+      "@sea/router/discovery": ["../router/dist/discovery.d.ts"],
+      "@sea/router/server": ["../router/dist/server.d.ts"],
+      "@sea/router": ["../router/dist/index.d.ts"],
+      "@sea/kit": ["../kit/dist/index.d.ts"]
+    }
+  },
+  "include": ["src"]
+}

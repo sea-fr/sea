@@ -1,0 +1,382 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  checkProject,
+  formatProject,
+  parseCliArgs,
+  resolveTemplateId,
+  runCli,
+  scaffoldProject,
+  scaffoldProjectDetailed,
+  STARTER_TEMPLATES,
+} from '@sea/cli';
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-cli-test-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('@sea/cli', () => {
+  it('parses CLI commands and options cleanly', () => {
+    const devArgs = parseCliArgs(['dev', './playground', '--port', '4173', '--host', '0.0.0.0', '--open']);
+    expect(devArgs).toMatchObject({
+      command: 'dev',
+      target: './playground',
+      port: 4173,
+      host: '0.0.0.0',
+      open: true,
+    });
+
+    const checkArgs = parseCliArgs(['check', '.', '--strict', '--tsc']);
+    expect(checkArgs).toMatchObject({
+      command: 'check',
+      target: '.',
+      strict: true,
+      tsc: true,
+    });
+
+    const formatArgs = parseCliArgs(['format', './src', '--check']);
+    expect(formatArgs).toMatchObject({
+      command: 'format',
+      target: './src',
+      check: true,
+    });
+
+    const lintArgs = parseCliArgs(['lint', '.', '--strict', '--fix']);
+    expect(lintArgs).toMatchObject({
+      command: 'lint',
+      target: '.',
+      strict: true,
+      fix: true,
+    });
+
+    const benchArgs = parseCliArgs(['bench', 'dom']);
+    expect(benchArgs).toMatchObject({
+      command: 'bench',
+      target: 'dom',
+    });
+
+    const createArgs = parseCliArgs(['create', './my-portal', '--mode', 'fullstack', '--tailwind', '-y']);
+    expect(createArgs).toMatchObject({
+      command: 'create',
+      target: './my-portal',
+      mode: 'fullstack',
+      template: 'tailwind',
+      yes: true,
+    });
+  });
+
+  it('resolves SPA and Fullstack starter template aliases accurately', () => {
+    expect(resolveTemplateId(undefined, 'spa')).toBe('spa');
+    expect(resolveTemplateId(undefined, 'fullstack')).toBe('fullstack');
+    expect(resolveTemplateId('tailwind', 'spa')).toBe('spa-tailwind');
+    expect(resolveTemplateId('tailwind', 'fullstack')).toBe('fullstack-tailwind');
+    expect(resolveTemplateId('dashboard')).toBe('spa-dashboard');
+    expect(resolveTemplateId('auth-db')).toBe('fullstack-auth-db');
+  });
+
+  it('scaffolds a new Sea project with .sea and .prettierrc and passes `sea check` & `sea lint` cleanly', async () => {
+    const dir = makeTempDir();
+    const projectDir = path.join(dir, 'hello-sea');
+    const created = scaffoldProject(projectDir, 'hello-sea');
+    expect(created).toContain('src/App.sea');
+    expect(created).toContain('.prettierrc');
+    expect(created).toContain('vite.config.ts');
+
+    const logs: string[] = [];
+    const errors: string[] = [];
+    const exitCode = await runCli(['check', projectDir], {
+      log: (m) => logs.push(m),
+      error: (m) => errors.push(m),
+    });
+
+    expect(exitCode).toBe(0);
+    expect(errors).toEqual([]);
+    expect(logs.join('\n')).toContain('1 .sea file(s)');
+
+    const lintLogs: string[] = [];
+    const lintErrors: string[] = [];
+    const lintCode = await runCli(['lint', projectDir], {
+      log: (m) => lintLogs.push(m),
+      error: (m) => lintErrors.push(m),
+    });
+    expect(lintCode).toBe(0);
+    expect(lintErrors).toEqual([]);
+    expect(lintLogs.join('\n')).toContain('0 formatting issues');
+  });
+
+  it('formats unformatted .sea files via `sea format` and enforces formatting in `sea lint`', async () => {
+    const dir = makeTempDir();
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, '.prettierrc'),
+      JSON.stringify({ plugins: ['prettier-plugin-sea'], singleQuote: true, semi: true }),
+      'utf8'
+    );
+    const messyFile = path.join(dir, 'src/Widget.sea');
+    fs.writeFileSync(
+      messyFile,
+      `<style>
+.box{color:blue;}
+</style>
+<template><div class="box"><span>{ count }</span></div></template>
+<script lang="ts">
+let count=state(0)
+</script>`,
+      'utf8'
+    );
+
+    const checkBefore = await formatProject(dir, { check: true });
+    expect(checkBefore.filesChecked).toBe(1);
+    expect(checkBefore.changedFiles).toHaveLength(1);
+
+    const lintFailLogs: string[] = [];
+    const lintFailErrors: string[] = [];
+    const lintFailCode = await runCli(['lint', dir], {
+      log: (m) => lintFailLogs.push(m),
+      error: (m) => lintFailErrors.push(m),
+    });
+    expect(lintFailCode).toBe(1);
+    expect(lintFailErrors.join('\n')).toContain('Formatting issue');
+
+    const fmtLogs: string[] = [];
+    const fmtErrors: string[] = [];
+    const fmtCode = await runCli(['format', dir], {
+      log: (m) => fmtLogs.push(m),
+      error: (m) => fmtErrors.push(m),
+    });
+    expect(fmtCode).toBe(0);
+    expect(fmtErrors).toEqual([]);
+    expect(fmtLogs.join('\n')).toContain('Formatted 1 of 1 .sea file(s)');
+
+    const formattedSource = fs.readFileSync(messyFile, 'utf8');
+    expect(formattedSource).toContain(`<script lang="ts">\n  let count = state(0);\n</script>`);
+    expect(formattedSource).toContain(`.box {\n    color: blue;\n  }`);
+
+    const checkAfterCode = await runCli(['format', dir, '--check']);
+    expect(checkAfterCode).toBe(0);
+
+    // Mess it up again and verify `sea lint --fix` auto-fixes and passes
+    fs.writeFileSync(messyFile, `<script>let   x=state( 1 )</script><template><p>{x}</p></template>`, 'utf8');
+    const fixCode = await runCli(['lint', dir, '--fix']);
+    expect(fixCode).toBe(0);
+  });
+
+  it('reports formatted .sea compiler diagnostics and exits with code 1 when invalid', async () => {
+    const dir = makeTempDir();
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'src/Broken.sea'),
+      `<script lang="ts">
+  let { name }: { name: string } = props();
+  name = 'illegal';
+</script>
+<template><p>{name}</p></template>
+`,
+      'utf8'
+    );
+
+    const report = checkProject(dir);
+    expect(report.filesChecked).toBe(1);
+    expect(report.errors).toBe(1);
+    expect(report.formatted[0]).toContain('SEA301');
+
+    const logs: string[] = [];
+    const errors: string[] = [];
+    const code = await runCli(['check', dir], {
+      log: (m) => logs.push(m),
+      error: (m) => errors.push(m),
+    });
+    expect(code).toBe(1);
+    expect(errors.join('\n')).toContain('SEA301');
+  });
+
+  it('builds a real .sea application bundle via `sea build` and Vite', async () => {
+    const dir = makeTempDir();
+    const projectDir = path.join(dir, 'build-sea');
+    scaffoldProject(projectDir, 'build-sea');
+
+    // Symlink workspace @sea/* packages and Vite/compiler deps into temp project's node_modules
+    const nm = path.join(projectDir, 'node_modules');
+    const nmSea = path.join(nm, '@sea');
+    const nmBabel = path.join(nm, '@babel');
+    fs.mkdirSync(nmSea, { recursive: true });
+    fs.mkdirSync(nmBabel, { recursive: true });
+    for (const pkg of ['shared', 'reactivity', 'dom', 'runtime', 'compiler', 'vite-plugin']) {
+      fs.symlinkSync(
+        path.resolve(process.cwd(), 'packages', pkg),
+        path.join(nmSea, pkg),
+        'dir'
+      );
+    }
+    fs.symlinkSync(
+      path.resolve(process.cwd(), 'node_modules/vite'),
+      path.join(nm, 'vite'),
+      'dir'
+    );
+    fs.symlinkSync(
+      path.resolve(process.cwd(), 'node_modules/magic-string'),
+      path.join(nm, 'magic-string'),
+      'dir'
+    );
+    fs.symlinkSync(
+      path.resolve(process.cwd(), 'node_modules/@babel/parser'),
+      path.join(nmBabel, 'parser'),
+      'dir'
+    );
+
+    const exitCode = await runCli(['build', projectDir, '--outDir', 'dist']);
+    expect(exitCode).toBe(0);
+
+    const distAssets = path.join(projectDir, 'dist/assets');
+    expect(fs.existsSync(path.join(projectDir, 'dist/index.html'))).toBe(true);
+    const assetFiles = fs.readdirSync(distAssets);
+    expect(assetFiles.some((f) => f.endsWith('.js'))).toBe(true);
+    expect(assetFiles.some((f) => f.endsWith('.css'))).toBe(true);
+  });
+
+  it('type-checks .sea files via `sea check --tsc` and accurately remaps TypeScript diagnostics', async () => {
+    const dir = makeTempDir();
+    const projectDir = path.join(dir, 'typecheck-test');
+    scaffoldProject(projectDir, 'typecheck-test');
+
+    const nm = path.join(projectDir, 'node_modules');
+    const nmSea = path.join(nm, '@sea');
+    const nmBabel = path.join(nm, '@babel');
+    fs.mkdirSync(nmSea, { recursive: true });
+    fs.mkdirSync(nmBabel, { recursive: true });
+    for (const pkg of ['shared', 'reactivity', 'dom', 'runtime', 'compiler', 'types', 'cli']) {
+      fs.symlinkSync(
+        path.resolve(process.cwd(), 'packages', pkg),
+        path.join(nmSea, pkg),
+        'dir'
+      );
+    }
+    fs.symlinkSync(
+      path.resolve(process.cwd(), 'node_modules/typescript'),
+      path.join(nm, 'typescript'),
+      'dir'
+    );
+    fs.symlinkSync(
+      path.resolve(process.cwd(), 'node_modules/@babel/parser'),
+      path.join(nmBabel, 'parser'),
+      'dir'
+    );
+
+    // 1. Scaffolded project passes check with --tsc
+    const cleanReport = checkProject(projectDir, { tsc: true });
+    expect(cleanReport.errors).toBe(0);
+    expect(cleanReport.tscOk).toBe(true);
+
+    // 2. Introduce TS error in <script lang="ts"> and verify remapped file:line:col
+    const appSea = path.join(projectDir, 'src/App.sea');
+    fs.writeFileSync(
+      appSea,
+      `<script lang="ts">
+  let text: string = 12345;
+  let count = state(0);
+</script>
+<template>
+  <p>{text}: {count}</p>
+</template>
+`,
+      'utf8'
+    );
+
+    const failReport = checkProject(projectDir, { tsc: true });
+    expect(failReport.tscOk).toBe(false);
+    expect(failReport.errors).toBeGreaterThan(0);
+    expect(failReport.tscOutput).toMatch(/src[/\\]App\.sea:2:7 - error TS2322/);
+
+    // 3. Introduce TS error in <template> expression and verify remapped line
+    fs.writeFileSync(
+      appSea,
+      `<script lang="ts">
+  let count = state(0);
+</script>
+<template>
+  <p>{count.toUpperCase()}</p>
+</template>
+`,
+      'utf8'
+    );
+
+    const tmplFailReport = checkProject(projectDir, { tsc: true });
+    expect(tmplFailReport.tscOk).toBe(false);
+    expect(tmplFailReport.tscOutput).toMatch(/src[/\\]App\.sea:5:13 - error TS2339/);
+  });
+
+  it('prompts user to choose SPA or Fullstack and variant during interactive `sea create`', async () => {
+    const dir = makeTempDir();
+    const fullstackDir = path.join(dir, 'saas-starter');
+    const answers = ['2', '3']; // 2 = Fullstack, 3 = fullstack-auth-db
+    const logs: string[] = [];
+    const errors: string[] = [];
+
+    const exitCode = await runCli(['create', fullstackDir], {
+      log: (m) => logs.push(m),
+      error: (m) => errors.push(m),
+      prompt: async () => answers.shift() ?? '1',
+    });
+
+    expect(exitCode).toBe(0);
+    expect(errors).toEqual([]);
+    expect(logs.join('\n')).toContain('Created fullstack Sea project (fullstack-auth-db)');
+    expect(fs.existsSync(path.join(fullstackDir, 'src/lib/server/auth.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(fullstackDir, 'drizzle.config.ts'))).toBe(true);
+
+    const spaDir = path.join(dir, 'ops-dash');
+    const spaAnswers = ['1', '3']; // 1 = SPA, 3 = spa-dashboard
+    const spaLogs: string[] = [];
+    const spaCode = await runCli(['create', spaDir], {
+      log: (m) => spaLogs.push(m),
+      error: (m) => errors.push(m),
+      prompt: async () => spaAnswers.shift() ?? '1',
+    });
+
+    expect(spaCode).toBe(0);
+    expect(spaLogs.join('\n')).toContain('Created spa Sea project (spa-dashboard)');
+    expect(fs.existsSync(path.join(spaDir, 'src/pages/Overview.sea'))).toBe(true);
+  });
+
+  it('scaffolds every official SPA and Fullstack template and passes `sea lint` with 0 errors', async () => {
+    const dir = makeTempDir();
+
+    for (const tpl of STARTER_TEMPLATES) {
+      const projectDir = path.join(dir, `proj-${tpl.id}`);
+      const result = scaffoldProjectDetailed(projectDir, {
+        mode: tpl.mode,
+        template: tpl.id,
+      });
+      expect(result.templateId).toBe(tpl.id);
+      expect(result.mode).toBe(tpl.mode);
+      expect(fs.existsSync(path.join(projectDir, 'package.json'))).toBe(true);
+      expect(fs.existsSync(path.join(projectDir, '.prettierrc'))).toBe(true);
+
+      const lintLogs: string[] = [];
+      const lintErrors: string[] = [];
+      const lintCode = await runCli(['lint', projectDir], {
+        log: (m) => lintLogs.push(m),
+        error: (m) => lintErrors.push(m),
+      });
+
+      expect(lintErrors, `Template ${tpl.id} lint errors:\n${lintErrors.join('\n')}`).toEqual([]);
+      expect(lintCode, `Template ${tpl.id} failed sea lint`).toBe(0);
+      expect(lintLogs.join('\n')).toContain('0 formatting issues');
+    }
+  });
+});
+
+

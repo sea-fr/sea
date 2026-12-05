@@ -1,0 +1,20 @@
+# `@sea/dom`
+
+Direct fine-grained DOM operations, cached `<template>` cloning, comment-boundary hydration helpers, keyed LIS (`Int32Array`) list reconciliation, two-way bindings, Web Animations API transitions, and built-in `<Image>` / `<Picture>` primitives for **Sea Framework**.
+
+## Installation
+
+```bash
+npm install @sea/dom
+```
+
+## Exports
+
+- **DOM & Cloning:** `template`, `insertText`, `setText`, `rawHtml`, `removeRange`, `moveRangeBefore`
+- **Directives & Bindings:** `setAttr`, `setProp`, `toggleClass`, `setStyle`, `setSpread`, `listen`, `attachRef`, `bindValue`, `bindChecked`, `bindGroup`, `bindProp`, `bindSize`, `useAction`
+- **Control Flow & Boundaries:** `ifBlock`, `eachBlock`, `awaitBlock`, `mountComponent`, `dynamicComponent`, `renderSlot`, `errorBoundary`, `portal`, `bindableProp`, `context`, `injectStyle`
+- **Transitions & Media:** `fade`, `fly`, `scale`, `slide`, `flip`, `Image`, `Picture`
+
+## Repository
+
+Part of [Sea Framework](https://github.com/sea-fr/sea) · MIT License.

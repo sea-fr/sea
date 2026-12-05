@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@sea/shared": ["../shared/src/index.ts"],
+      "@sea/compiler": ["./src/index.ts"]
+    }
+  },
+  "include": ["src", "tests"]
+}

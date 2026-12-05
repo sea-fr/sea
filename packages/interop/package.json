@@ -1,0 +1,45 @@
+{
+  "name": "@sea/interop",
+  "version": "0.1.0",
+  "description": "Optional Web Component publishing (defineSeaElement) and external framework/widget interoperability adapters for Sea.",
+  "license": "MIT",
+  "author": "Sea Framework Authors",
+  "homepage": "https://github.com/sea-fr/sea/tree/main/packages/interop#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sea-fr/sea.git",
+    "directory": "packages/interop"
+  },
+  "bugs": {
+    "url": "https://github.com/sea-fr/sea/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "keywords": ["sea", "web-components", "custom-elements", "interop", "adapters"],
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "peerDependencies": {
+    "@sea/dom": "0.1.0",
+    "@sea/reactivity": "0.1.0",
+    "@sea/runtime": "0.1.0"
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

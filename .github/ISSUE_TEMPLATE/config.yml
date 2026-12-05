@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation & Architecture Guides
+    url: https://github.com/sea-fr/sea/tree/main/docs
+    about: Browse architecture specs, router guides, and benchmarks
+  - name: Security Vulnerability Report (Private)
+    url: https://github.com/sea-fr/sea/security/advisories/new
+    about: Privately report security vulnerabilities without public disclosure

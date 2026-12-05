@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "paths": {
+      "@sea/shared": ["../shared/dist/index.d.ts"],
+      "@sea/reactivity": ["../reactivity/dist/index.d.ts"],
+      "@sea/dom": ["../dom/dist/index.d.ts"],
+      "@sea/runtime": ["../runtime/dist/index.d.ts"],
+      "@sea/server": ["../server/dist/index.d.ts"],
+      "@sea/types": ["../types/dist/index.d.ts"],
+      "@sea/router": ["./src/index.ts"]
+    }
+  },
+  "include": ["src"]
+}

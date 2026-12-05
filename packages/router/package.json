@@ -1,0 +1,81 @@
+{
+  "name": "@sea/router",
+  "version": "0.1.0",
+  "description": "Optional hybrid convention-based (file-based) and declarative TypeScript router for the Sea framework.",
+  "license": "MIT",
+  "author": "Sea Framework Authors",
+  "homepage": "https://github.com/sea-fr/sea/tree/main/packages/router#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sea-fr/sea.git",
+    "directory": "packages/router"
+  },
+  "bugs": {
+    "url": "https://github.com/sea-fr/sea/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "keywords": ["sea", "router", "file-based-routing", "spa", "ssr", "typescript"],
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    },
+    "./discovery": {
+      "types": "./dist/discovery.d.ts",
+      "import": "./dist/discovery.mjs"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.mjs"
+    },
+    "./seo": {
+      "types": "./dist/seo.d.ts",
+      "import": "./dist/seo.mjs"
+    }
+  },
+  "seaSubpaths": [
+    {
+      "name": "discovery",
+      "platform": "node"
+    },
+    {
+      "name": "server",
+      "platform": "neutral"
+    },
+    {
+      "name": "seo",
+      "platform": "neutral"
+    }
+  ],
+  "seaExternals": ["@sea/router"],
+  "files": ["dist", "README.md", "LICENSE"],
+  "dependencies": {
+    "@sea/shared": "0.1.0"
+  },
+  "peerDependencies": {
+    "@sea/dom": "0.1.0",
+    "@sea/reactivity": "0.1.0",
+    "@sea/runtime": "0.1.0",
+    "@sea/server": "0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@sea/server": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

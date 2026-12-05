@@ -1,0 +1,19 @@
+Sea Framework
+Copyright (c) 2026 Sea Framework Authors
+
+This product includes original software developed for Sea Framework
+(https://github.com/sea-fr/sea), licensed under the MIT License (see LICENSE).
+
+================================================================================
+Third-Party & Runtime Dependency Notices
+================================================================================
+
+Published packages under packages/* declare and depend on external open-source
+projects licensed under permissive MIT / ISC / Apache-2.0 terms, including:
+
+- @babel/parser (MIT License) — TypeScript/JavaScript AST parsing in @sea/compiler
+- magic-string (MIT License) — Source map generation in @sea/compiler
+- prettier (MIT License) — Peer formatting engine for prettier-plugin-sea
+- chokidar / vite / vitest / happy-dom (MIT License) — Developer & test tooling
+
+All third-party trademarks and copyrights belong to their respective owners.

@@ -1,0 +1,23 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "paths": {
+      "@sea/shared": ["../shared/src/index.ts"],
+      "@sea/server": ["../server/src/index.ts"],
+      "@sea/router": ["../router/src/index.ts"],
+      "@sea/router/server": ["../router/src/server.ts"],
+      "@sea/router/discovery": ["../router/src/discovery.ts"],
+      "@sea/types": ["../types/src/index.ts"],
+      "@sea/kit": ["./src/index.ts"],
+      "@sea/kit/edge": ["./src/edge.ts"],
+      "@sea/kit/adapter-node": ["./src/adapter-node.ts"],
+      "@sea/kit/adapter-static": ["./src/adapter-static.ts"],
+      "@sea/kit/adapter-cloudflare": ["./src/adapter-cloudflare.ts"],
+      "@sea/kit/adapter-vercel": ["./src/adapter-vercel.ts"],
+      "@sea/kit/adapter-auto": ["./src/adapter-auto.ts"]
+    }
+  },
+  "include": ["src", "tests"]
+}

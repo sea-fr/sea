@@ -1,0 +1,24 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "paths": {
+      "@sea/shared": ["../shared/src/index.ts"],
+      "@sea/types": ["../types/src/index.ts"],
+      "@sea/reactivity": ["../reactivity/src/index.ts"],
+      "@sea/dom": ["../dom/src/index.ts"],
+      "@sea/runtime/islands": ["../runtime/src/islands.ts"],
+      "@sea/runtime": ["../runtime/src/index.ts"],
+      "@sea/server/kit": ["../server/src/kit.ts"],
+      "@sea/server/islands": ["../server/src/islands.ts"],
+      "@sea/server": ["../server/src/index.ts"],
+      "@sea/compiler": ["../compiler/src/index.ts"],
+      "@sea/router/server": ["../router/src/server.ts"],
+      "@sea/router": ["../router/src/index.ts"],
+      "@sea/kit": ["../kit/src/index.ts"],
+      "@sea/testing": ["./src/index.ts"]
+    }
+  },
+  "include": ["src", "tests"]
+}

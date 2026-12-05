@@ -1,0 +1,15 @@
+{
+  "name": "@sea/benchmarks",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reproducible DOM, reactivity, SSR, compiler, and bundle size benchmark suite for the Sea framework.",
+  "type": "module",
+  "scripts": {
+    "bench": "node --import tsx/esm runner.ts",
+    "bench:dom": "node --import tsx/esm runner.ts dom",
+    "bench:reactivity": "node --import tsx/esm runner.ts reactivity",
+    "bench:ssr": "node --import tsx/esm runner.ts ssr",
+    "bench:bundle": "node --import tsx/esm runner.ts bundle",
+    "bench:compiler": "node --import tsx/esm runner.ts compiler"
+  }
+}

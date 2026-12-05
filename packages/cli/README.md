@@ -1,0 +1,33 @@
+# `@sea/cli`
+
+Official command-line interface (`sea`) for **Sea Framework**: project creation (`create`), Vite dev server (`dev`), SPA/Fullstack SeaKit builds (`build`), preview server (`preview`), compiler diagnostics (`check`), formatting (`format`), and linting (`lint`).
+
+## Installation
+
+```bash
+npm install -D @sea/cli
+```
+
+Or scaffold a new app directly without pre-installing:
+
+```bash
+npx sea create my-app
+```
+
+## Commands
+
+| Command | Description |
+| :--- | :--- |
+| `sea create <dir>` | Interactive (or flag-driven) SPA & Fullstack project generator |
+| `sea dev [root]` | Start Vite dev server with `.sea` HMR and dev SSR middleware |
+| `sea build [root]` | Build SPA or fullstack SeaKit app (`--adapter auto\|node\|cloudflare\|vercel`) |
+| `sea preview [root]` | Preview production build locally |
+| `sea check [root]` | Compile `.sea` files and optionally run `tsc --noEmit` (`--tsc`, `--strict`) |
+| `sea format [root]` | Format `.sea` components via `prettier-plugin-sea` (`--check`) |
+| `sea lint [root]` | Combined `.sea` diagnostics + Prettier check (`--fix`, `--tsc`) |
+
+See [templates/README.md](https://github.com/sea-fr/sea/blob/main/templates/README.md) for all 6 built-in SPA and Fullstack starter templates.
+
+## Repository
+
+Part of [Sea Framework](https://github.com/sea-fr/sea) · MIT License.

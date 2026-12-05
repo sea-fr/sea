@@ -1,0 +1,68 @@
+<script lang="ts">
+  interface Props {
+    initial?: number;
+  }
+
+  let { initial = 0 }: Props = props();
+  let count = state(initial);
+  const doubled = derive(() => count * 2);
+
+  effect(() => {
+    document.title = `Count: ${count}`;
+  });
+
+  function increment() {
+    count++;
+  }
+
+  function reset() {
+    count = initial;
+  }
+</script>
+
+<template>
+  <main class="counter-card">
+    <h1>Sea Reactive Counter</h1>
+    <p class="metrics">
+      Count: <strong>{count}</strong> &middot; Doubled: <strong>{doubled}</strong>
+    </p>
+    <div class="actions">
+      <button type="button" on:click={increment}>Increment</button>
+      <button type="button" class="secondary" on:click={reset}>Reset</button>
+    </div>
+  </main>
+</template>
+
+<style>
+  .counter-card {
+    font-family: system-ui, sans-serif;
+    max-width: 420px;
+    margin: 3rem auto;
+    padding: 1.5rem;
+    border-radius: 12px;
+    border: 1px solid #1e293b;
+    background: #0f172a;
+    color: #f8fafc;
+  }
+
+  .actions {
+    display: flex;
+    gap: 0.75rem;
+    margin-top: 1rem;
+  }
+
+  button {
+    cursor: pointer;
+    padding: 0.5rem 1rem;
+    border-radius: 8px;
+    border: 0;
+    background: #06b6d4;
+    color: #082f49;
+    font-weight: 600;
+  }
+
+  button.secondary {
+    background: #334155;
+    color: #e2e8f0;
+  }
+</style>

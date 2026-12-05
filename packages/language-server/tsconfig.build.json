@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "types": ["node"],
+    "paths": {
+      "@sea/shared": ["../shared/dist/index.d.ts"],
+      "@sea/compiler": ["../compiler/dist/index.d.ts"],
+      "prettier-plugin-sea": ["../prettier-plugin/dist/index.d.ts"]
+    }
+  },
+  "include": ["src"]
+}

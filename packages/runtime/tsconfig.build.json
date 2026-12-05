@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "paths": {
+      "@sea/shared": ["../shared/dist/index.d.ts"],
+      "@sea/reactivity": ["../reactivity/dist/index.d.ts"],
+      "@sea/dom": ["../dom/dist/index.d.ts"]
+    }
+  },
+  "include": ["src"]
+}

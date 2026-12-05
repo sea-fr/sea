@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@sea/shared": ["../shared/src/index.ts"],
+      "@sea/reactivity": ["../reactivity/src/index.ts"],
+      "@sea/dom": ["../dom/src/index.ts"],
+      "@sea/runtime": ["./src/index.ts"]
+    }
+  },
+  "include": ["src", "tests"]
+}

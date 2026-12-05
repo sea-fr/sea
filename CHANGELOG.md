@@ -1,0 +1,103 @@
+# Changelog
+
+All notable changes and architectural milestones in **Sea Framework** are documented in this file.
+
+## [0.1.0] — Initial Workspace Release & Core Feature Suite
+
+### Standard Schema Server Action Validation (`@sea/kit`, `@sea/server/kit`)
+- Added universal Standard Schema v1 (`~standard`) support to Server Actions via `action()`, `validateAction()`, and `validateSchema()`. Allows developers to pass schemas from Zod, Valibot, ArkType, or TypeBox directly without locking into a single validation vendor or bundling schemas into client JS.
+- Shipped nested `formDataToObject()` parser supporting dot notation (`user.address.street`), array brackets (`tags[]`, `items[0]`), and defensive prototype pollution checks (`__proto__`, `constructor.prototype`).
+- Integrated seamless 400 validation error responses with `<Form>` and `useFormState()` for automatic input error mapping (`errors.email`, `errors.message`).
+
+### Server-Side Incremental Static Regeneration (ISR / SWR) (`@sea/kit`)
+- Extended client-side `depends()` and `invalidate()` to server runtime caches via declarative route policies: `export const isr: RouteIsrPolicy = { expiration, staleWhileRevalidate, tags, allowQuery, bypassToken }`.
+- Added multi-runtime persistent cache stores:
+  - `createNodeIsrStore`: LRU cache with filesystem storage and atomic temporary file writes.
+  - `createCloudflareIsrStore`: Cloudflare KV cache with global Cloudflare Cache API (`caches.default`) integration.
+  - `createVercelIsrStore`: Vercel Build Output API v3 filesystem and prerender manifest integration.
+- Shipped singleflight request deduplication via `createIsrCoordinator` to prevent thundering-herd stampedes during background cache revalidation.
+- Added targeted server invalidation in server actions (`event.invalidate(tag, { mode: 'swr' | 'purge' })`).
+
+### Sea DevTools DOM Mutation Highlight & Visual Paint Flashing (`@sea/devtools`)
+- Added `DomMutationHighlighter` and `createDomMutationHighlighter` to `@sea/devtools`: visually flashes color-coded bounding overlays on active DOM elements whenever the reactive engine mutates the DOM tree.
+- Configurable color cues: Emerald (`#10b981`) for text mutations, Amber (`#f59e0b`) for attribute/class changes, and Violet (`#8b5cf6`) for node additions/removals.
+- Includes requestAnimationFrame batching, bounding client rect caching, mutation frequency throttling, and zero production runtime overhead.
+- Added interactive toggle button directly inside the DevTools floating badge UI and programmatic control via `toggleMutationHighlight()`.
+
+### Open-Source Compliance, Changesets Release Workflow (@sea-fr/*) & 2-Way Sync
+- Added complete OSS governance standard documentation: `LICENSE` (MIT), `NOTICE`, `GOVERNANCE.md`, `MAINTAINERS.md`, `SECURITY.md`, and rich executable demo suites in `examples/`.
+- Integrated automated Changesets release workflow (`scripts/changeset.mjs`, `scripts/prepare-publish.mjs`) configured for the `@sea-fr/*` scope on npm and GitHub Packages.
+- Added dual-repo bidirectional sync scripts (`scripts/sync-to-public.mjs` and `scripts/sync-from-public-pr.mjs`) ensuring seamless synchronization between private development and public distribution repos.
+- Added automated PR code review and security scanner (`scripts/review-public-pr.mjs`) for linting, secret detection, and vulnerability audits.
+
+### Sea DevTools & Reactive Signal Graph Inspection (`@sea/devtools`, `@sea/reactivity`)
+- Added zero-overhead instrumentation hook to `@sea/reactivity` (`graph.ts`): tracks reactive node IDs, pointer-based dependency traversal (`Link.source` and `Link.sub`), mutation/evaluation/run tracking, and batch cycle notifications without adding shadow state.
+- Created dedicated 16th workspace package `@sea/devtools` (`packages/devtools/`): provides headless controller (`getOrCreateDevToolsController`), topological DAG layout calculator (`computeDagLayout`) emitting Bezier connection curves, timeline event ring-buffer, live state mutation API (`mutateSignal`), and Kahn's algorithm cycle detection.
+- Shipped complete interactive in-app UI (`mountDevTools` and `attachDevTools`): includes floating badge widget (`🌊 Sea DevTools [N]`), `Ctrl+Shift+D` hotkey, and drawer panel with 4 tabs: Signal Graph DAG, State Table & Live Edit (with snapshot/rollback), Timeline event stream, and Cycle Diagnostics.
+- Integrated DevTools tab directly into Sea Playground (`PlaygroundView.sea`) and floating overlay into documentation portal (`App.sea`).
+
+### Official Testing Library (`@sea/testing`)
+- Added dedicated `@sea/testing` package (`packages/testing/`) providing `render()`, `renderSea()` (on-the-fly `.sea` compilation + mount + reactive `rerender()`), `renderSsr()`, `renderSsrSea()`, `setupTestDom()`, and automatic `cleanup()`.
+- Added accessible DOM query suite (`getByRole`, `getByText`, `getByTestId`, `getByLabelText`, `getByPlaceholderText`, plus `queryBy*`, `getAllBy*`, `queryAllBy*`, and async `findBy*`), reactive event helpers (`fireEvent`, `userEvent.type/clear/click`, `waitFor`, `nextTick`, `act` with automatic `flushSync()`).
+- Added isolated router and fullstack SSR/SeaKit testing utilities: `mockRouter()` (in-memory navigation, dynamic params, loaders), `readStream()` & `streamToString()`, `createTestRequestEvent()`, `testAction()`, and `testHandler()`.
+
+### Out-of-Order Streaming SSR & Selective Islands Architecture (`@sea/server`, `@sea/compiler`, `@sea/runtime`, `@sea/router`, `@sea/kit`)
+- Upgraded Out-of-Order Streaming SSR in `@sea/server` (`renderDocumentToReadableStream`, `renderToReadableStream`), `@sea/router/server`, and `@sea/kit` (`createSeaHandler`): added CSP `nonce` forwarding across streamed `<style>`, runtime swap script, and `<script>` tags, `timeoutMs` / `streamTimeoutMs` race cancellation, and `onShellReady`, `onAllReady`, and `onTimeout` lifecycle hooks while keeping `@sea/server` core at **~4.48 KB gzip**.
+- Added first-class `client:*` Island directives (`client:load`, `client:idle`, `client:visible`, `client:media="..."`, `client:only`) to `@sea/compiler` (parser, analyzer, SSR codegen, typechecker + diagnostic `SEA211`) and `prettier-plugin-sea`.
+- Added tree-shakeable subpaths `@sea/server/islands` (`ssrIsland()`, `serializeIslandProps()` with XSS JSON escaping & server-only skipping for `client:only`) and `@sea/runtime/islands` (`hydrateIslands()`, `hydrateIsland()`, `island()`, `parseIslandProps()`) while keeping `@sea/runtime` core untouched at **~1.16 KB gzip**.
+
+### New Runtime Deployment Adapters (`@sea/kit/adapter-bun`, `adapter-deno`, `adapter-netlify`)
+- Added `@sea/kit/adapter-bun` (`packages/kit/src/adapter-bun.ts`): emits standalone `build-bun/index.js` powered by `Bun.serve()`, zero-copy `Bun.file()` asset serving with ETag/304 headers, stream-safe `Bun.env` dynamic env binding, and `bundleEdgeMiddleware` compilation for `src/middleware.ts`.
+- Added `@sea/kit/adapter-deno` (`packages/kit/src/adapter-deno.ts`): pre-bundles a zero-Node ESM `main.js` entrypoint for Deno v2 & Deno Deploy (`Deno.serve()`, `Deno.readFile` `static/` serving, `Deno.env.toObject()`, and `deno.json` run config).
+- Added `@sea/kit/adapter-netlify` (`packages/kit/src/adapter-netlify.ts`): supports both pre-bundled Netlify Edge Functions (`edge: true`, `edge-functions/sea-render.js` + `manifest.json` + `netlify.toml` with `Netlify.env` / `Deno.env` / `context.env`) and Node Functions v2 (`edge: false`).
+- Updated `@sea/kit/adapter-auto` (`detectTargetAdapter`) and `@sea/cli` (`--adapter bun|deno|netlify|netlify-edge`) to auto-detect and build cleanly for all 8 deployment targets.
+
+### Built-in SEO Engine, Social Cards & `llms.txt` (`@sea/router/seo`, `public/`)
+- Added built-in SEO utilities in `@sea/router/seo` (`packages/router/src/seo.ts`): reactive `useSeo()` hook, `applySeoToDocument()`, `renderSeoToHead()` for SSR head tags, and `formatSeoTitle()`, supporting OpenGraph, Twitter Cards, canonical URLs, `hreflang` alternates, and Schema.org JSON-LD.
+- Added `/llms.txt` and `/llms-full.txt` standard machine-readable references under `public/` along with AI crawler rules in `robots.txt`, expanded `sitemap.xml`, custom 1200x630 `public/og-image.png`, and `<link rel="alternate" type="text/plain">` discovery links in `index.html`.
+- Connected `src/seo.ts` to `@sea/router/seo`'s `applySeoToDocument()` for unified bilingual SEO on the documentation portal.
+
+### Official Language Server (LSP 3.17) & VS Code Extension (`@sea/language-server`, `editors/vscode`, `public/`)
+- Built `@sea/language-server` package with full LSP 3.17 compliance: document synchronization, instant `@sea/compiler` syntax/semantic diagnostics, context-aware autocompletion (reactive primitives, directives, template control blocks, built-in components), rich hover cards, document outline symbols, definitions, and semantic tokens.
+- Emitted standalone CLI executables (`sea-language-server` and `sea-lsp`) supporting `--stdio` JSON-RPC transport for VS Code, Neovim (`nvim-lspconfig`), Helix (`languages.toml`), and Zed.
+- Created official Visual Studio Code extension (`editors/vscode`, `sea-fr.sea-vscode`) with high-resolution Sea brand logo icon (`images/sea-icon.png`), complete TextMate grammar (`syntaxes/sea.tmLanguage.json`) highlighting embedded TypeScript, CSS, and HTML template blocks, and productivity snippets (`sea-sfc`, `sea-state`, `sea-derive`, etc.).
+- Synchronized browser favicons (`public/favicon.svg`, `public/favicon-32x32.png`, `public/apple-touch-icon.png`) with verified Sea brand logo curves and glowing crest.
+
+### Official UI Starter Templates & Quick Migration Guide (`@sea/cli`, `prettier-plugin-sea`, `templates/`)
+- Added interactive SPA vs Fullstack architecture and variant selection to `npx sea create <dir>`, alongside `--mode` (`-m`), `--template` (`-t`), `--tailwind`, `--dashboard`, `--auth-db`, `--spa`, `--fullstack`, and `-y`/`--yes` flags (`packages/cli/src/templates.ts`, `scaffold.ts`, `index.ts`).
+- Shipped 6 production-ready official starter templates documented in `templates/README.md`: `spa`, `spa-tailwind`, `spa-dashboard` (`@sea/router`, Tailwind CSS v4, reactive stores, `createResource()`), `fullstack`, `fullstack-tailwind`, and `fullstack-auth-db` (`sea-auth` / `@sea-auth/seakit` RBAC, `@sea-auth/client`, `@sea-auth/drizzle`, and Drizzle ORM SQLite via `@libsql/client`).
+- Fixed `shouldSelfCloseElement()` in `prettier-plugin-sea` so components whose lowercase names match HTML void elements (such as `<Link>`) keep their children intact during formatting.
+- Added a bilingual **Svelte & React Quick Migration Guide** (`migration-guide`) and starter catalog on the documentation portal.
+
+### Edge Pre-Bundling & Unified Middleware (`@sea/kit/edge`, `adapter-cloudflare`, `adapter-vercel`)
+- Added unified Edge runtime & middleware helpers in `@sea/kit/edge`: `createEdgeHandler`, `composeEdgeMiddleware`, `matchesEdgeMatcher`, and stream-safe `withEdgeDynamicEnv`.
+- Added automatic Edge pre-bundling via `prebundleEdgeEntry()` (`packages/kit/src/edge-bundler.ts`), producing zero-Node-builtin Web-standard workers:
+  - `@sea/kit/adapter-cloudflare`: Pre-bundles standalone `_worker.js` with `env.ASSETS` handling, `_routes.json`, and `src/middleware.ts` discovery.
+  - `@sea/kit/adapter-vercel`: Supports `runtime: 'edge'` (pre-bundled `functions/render.func/index.js` + standalone `functions/_middleware.func/index.js` with `x-sea-middleware-ran` deduplication) alongside `runtime: 'nodejs20.x'`.
+- Made router and SSR request context stacks globally shared via `Symbol.for(...)` in `@sea/router` and `@sea/server` so bundled and external ESM instances share isolated request scopes safely.
+- Externalized `@sea/*` runtime packages cleanly during CLI fullstack SSR builds (`packages/cli/src/build-kit.ts`) and added strict Web Edge VM integration tests (`packages/kit/tests/edge-adapters.test.ts`).
+
+### Optimistic UI & Granular Cache Invalidation (`@sea/reactivity`, `@sea/router`)
+- Added `createOptimistic()` and `optimistic()` in `@sea/reactivity` plus `useOptimistic()` in `@sea/router` for instant transient UI updates with ordered action folding and automatic rollback when base state revalidates or fails.
+- Added `<Form optimistic={...} invalidate={...}>` and `submit(..., { optimistic, invalidate })` in `@sea/router` so form submissions can reflect UI updates immediately before server responses finish.
+- Added dependency tracking (`depends(tagOrUrl)`) inside `RouteLoaderArgs` alongside targeted cache revalidation via `invalidate(filter)` and `invalidateAll()`.
+
+### Image & Asset Optimization Pipeline (`@sea/dom`, `@sea/server`, `@sea/vite-plugin`, `@sea/shared`)
+- Added `<Image>` and `<Picture>` in `@sea/dom` (`ImageProps`, `PictureProps`, `PictureSource`) and matching SSR helpers `ssrImage()` / `ssrPicture()` in `@sea/server` with zero-CLS `aspectRatio`, `widths`-based `srcset`, `priority` / `fetchpriority="high"`, and LQIP blur placeholders.
+- Added `?optimize`, `?meta`, `?lqip`, `?w=...`, `?inline` static asset metadata extraction in `@sea/vite-plugin` (`extractOptimizedImageMetadata`, `generateOptimizedImageModule`, `isImageAssetQuery`) powered by `@sea/shared` dimension parsing (`parseImageDimensions`, `generateSrcSet`, `createSvgPlaceholder`).
+
+### Ergonomic Two-Way Binding & Element Directives (`@sea/compiler`, `@sea/dom`, `@sea/runtime`, `@sea/types`)
+- Added compiler & DOM support for `bind:value` (text, number/range coercion, multi-select), `bind:checked`, `bind:group` (checkbox & radio groups), `bind:open` / `bind:*` property bindings (`bindProp`), and `ResizeObserver`-backed size bindings (`bindSize`).
+- Added two-way component props via `bindable<T>(defaultValue?)` in `.sea` scripts (`bindableProp()` in `@sea/dom` and `@sea/server`) and reactive getter/setter prop forwarding.
+- Added `use:action` and `use:action={params}` custom element action directives (`useAction()` with `update()` and `destroy()` lifecycle hooks), plus keyboard/system event modifiers (`enter`, `escape`, `esc`, `space`, `tab`, `up`, `down`, `left`, `right`, `backspace`, `delete`, `ctrl`, `shift`, `alt`, `meta`, `cmd`, `prevent`, `stop`, `self`, `once`, `capture`, `passive`) and CSS style unit/important modifiers (`style:width.px={w}`, `style:color|important={c}`).
+
+### Async Control Flow, Built-in Transitions & Portals (`@sea/compiler`, `@sea/dom`, `@sea/server`, `@sea/prettier-plugin`)
+- Added declarative `{#await expr}...{:then val}...{:catch err}...{/await}` blocks (plus `then` and `catch` shorthand forms) in `@sea/compiler`, `awaitBlock()` in `@sea/dom` with stale-promise race cancellation, and `ssrAwait()` in `@sea/server`.
+- Enhanced `<boundary>` / `<Boundary>` with inline `{:catch err, reset}` branch syntax alongside `fallback` and `onerror`.
+- Added built-in Web Animations API transitions and FLIP animations in `@sea/dom` (`fade`, `fly`, `scale`, `slide`, `flip`, `registerTransition`, `registerAnimate`) with compiler support for `transition:`, `in:`, `out:` (`|local` modifier), and `animate:flip`.
+- Added `<portal target="..." disabled={...}>` (`portal()` in `@sea/dom` and `ssrPortal()` in `@sea/server`) preserving reactive `context()` ownership across DOM teleportation targets.
+- Updated `prettier-plugin-sea` to format `{#await}`, `<boundary>`, `<portal>`, `transition:`/`in:`/`out:`/`animate:`, `bind:`, `use:`, and modifier chains idempotently.
+
+### Core Platform, SeaKit & Developer Tooling (`@sea/reactivity`, `@sea/dom`, `@sea/router`, `@sea/kit`, `@sea/cli`, `@sea/interop`)
+- Built 13 zero-bloat workspace packages (`types`, `shared`, `reactivity`, `dom`, `runtime`, `compiler`, `server`, `router`, `kit`, `vite-plugin`, `cli`, `interop`, `prettier-plugin`).
+- Implemented pull-push signal DAG (`1.04 KB` gzip `@sea/runtime`, `1.98 KB` gzip starter SPA), cached `<template>` cloning, `Int32Array` LIS keyed list diffing, scoped CSS hashing, streaming SSR (`renderDocumentToReadableStream`), file-based routing (`src/pages/`), `.server.ts` loaders & form actions, `@sea/env/*` server secret boundary guard, `@sea/interop` Web Components (`defineSeaElement`), and `@sea/cli` (`create`, `dev`, `build`, `preview`, `check`, `format`, `lint`).

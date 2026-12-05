@@ -1,0 +1,300 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Sea",
+  "scopeName": "source.sea",
+  "patterns": [
+    {
+      "include": "#script-tag"
+    },
+    {
+      "include": "#style-tag"
+    },
+    {
+      "include": "#template-tag"
+    },
+    {
+      "include": "#sea-blocks"
+    },
+    {
+      "include": "#sea-special-tags"
+    },
+    {
+      "include": "#sea-directives"
+    },
+    {
+      "include": "#sea-interpolation"
+    },
+    {
+      "include": "text.html.basic"
+    }
+  ],
+  "repository": {
+    "script-tag": {
+      "begin": "(<)(script)(\\b[^>]*)(>)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.script.html" },
+        "3": {
+          "patterns": [
+            { "include": "#tag-attributes" }
+          ]
+        },
+        "4": { "name": "punctuation.definition.tag.end.html" }
+      },
+      "end": "(</)(script)(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.script.html" },
+        "3": { "name": "punctuation.definition.tag.end.html" }
+      },
+      "contentName": "meta.script.sea",
+      "patterns": [
+        {
+          "include": "source.ts"
+        },
+        {
+          "include": "source.js"
+        }
+      ]
+    },
+    "style-tag": {
+      "begin": "(<)(style)(\\b[^>]*)(>)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.style.html" },
+        "3": {
+          "patterns": [
+            { "include": "#tag-attributes" }
+          ]
+        },
+        "4": { "name": "punctuation.definition.tag.end.html" }
+      },
+      "end": "(</)(style)(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.style.html" },
+        "3": { "name": "punctuation.definition.tag.end.html" }
+      },
+      "contentName": "meta.style.sea",
+      "patterns": [
+        {
+          "include": "source.css"
+        }
+      ]
+    },
+    "template-tag": {
+      "begin": "(<)(template)(\\b[^>]*)(>)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.template.html" },
+        "3": {
+          "patterns": [
+            { "include": "#tag-attributes" }
+          ]
+        },
+        "4": { "name": "punctuation.definition.tag.end.html" }
+      },
+      "end": "(</)(template)(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.template.html" },
+        "3": { "name": "punctuation.definition.tag.end.html" }
+      },
+      "contentName": "meta.template.sea",
+      "patterns": [
+        { "include": "#sea-blocks" },
+        { "include": "#sea-special-tags" },
+        { "include": "#sea-directives" },
+        { "include": "#sea-interpolation" },
+        { "include": "text.html.basic" }
+      ]
+    },
+    "sea-blocks": {
+      "patterns": [
+        {
+          "name": "meta.block.if.sea",
+          "match": "({#)(if)\\s+([^}]+)(})",
+          "captures": {
+            "1": { "name": "punctuation.definition.block.begin.sea" },
+            "2": { "name": "keyword.control.conditional.sea" },
+            "3": { "patterns": [{ "include": "source.ts" }] },
+            "4": { "name": "punctuation.definition.block.end.sea" }
+          }
+        },
+        {
+          "name": "meta.block.else-if.sea",
+          "match": "({:)(else\\s+if)\\s+([^}]+)(})",
+          "captures": {
+            "1": { "name": "punctuation.definition.block.begin.sea" },
+            "2": { "name": "keyword.control.conditional.sea" },
+            "3": { "patterns": [{ "include": "source.ts" }] },
+            "4": { "name": "punctuation.definition.block.end.sea" }
+          }
+        },
+        {
+          "name": "meta.block.else.sea",
+          "match": "({:)(else)(})",
+          "captures": {
+            "1": { "name": "punctuation.definition.block.begin.sea" },
+            "2": { "name": "keyword.control.conditional.sea" },
+            "3": { "name": "punctuation.definition.block.end.sea" }
+          }
+        },
+        {
+          "name": "meta.block.end.sea",
+          "match": "({/)(if|each|await|key)(})",
+          "captures": {
+            "1": { "name": "punctuation.definition.block.begin.sea" },
+            "2": { "name": "keyword.control.sea" },
+            "3": { "name": "punctuation.definition.block.end.sea" }
+          }
+        },
+        {
+          "name": "meta.block.each.sea",
+          "match": "({#)(each)\\s+([^}]+)(})",
+          "captures": {
+            "1": { "name": "punctuation.definition.block.begin.sea" },
+            "2": { "name": "keyword.control.loop.sea" },
+            "3": { "patterns": [{ "include": "source.ts" }] },
+            "4": { "name": "punctuation.definition.block.end.sea" }
+          }
+        },
+        {
+          "name": "meta.block.await.sea",
+          "match": "({#)(await)\\s+([^}]+)(})",
+          "captures": {
+            "1": { "name": "punctuation.definition.block.begin.sea" },
+            "2": { "name": "keyword.control.async.sea" },
+            "3": { "patterns": [{ "include": "source.ts" }] },
+            "4": { "name": "punctuation.definition.block.end.sea" }
+          }
+        },
+        {
+          "name": "meta.block.then.sea",
+          "match": "({:)(then)\\s*([^}]*)(})",
+          "captures": {
+            "1": { "name": "punctuation.definition.block.begin.sea" },
+            "2": { "name": "keyword.control.async.sea" },
+            "3": { "patterns": [{ "include": "source.ts" }] },
+            "4": { "name": "punctuation.definition.block.end.sea" }
+          }
+        },
+        {
+          "name": "meta.block.catch.sea",
+          "match": "({:)(catch)\\s*([^}]*)(})",
+          "captures": {
+            "1": { "name": "punctuation.definition.block.begin.sea" },
+            "2": { "name": "keyword.control.async.sea" },
+            "3": { "patterns": [{ "include": "source.ts" }] },
+            "4": { "name": "punctuation.definition.block.end.sea" }
+          }
+        },
+        {
+          "name": "meta.block.key.sea",
+          "match": "({#)(key)\\s+([^}]+)(})",
+          "captures": {
+            "1": { "name": "punctuation.definition.block.begin.sea" },
+            "2": { "name": "keyword.control.flow.sea" },
+            "3": { "patterns": [{ "include": "source.ts" }] },
+            "4": { "name": "punctuation.definition.block.end.sea" }
+          }
+        }
+      ]
+    },
+    "sea-special-tags": {
+      "patterns": [
+        {
+          "name": "meta.special.html.sea",
+          "match": "({@)(html|debug)\\s+([^}]+)(})",
+          "captures": {
+            "1": { "name": "punctuation.definition.keyword.sea" },
+            "2": { "name": "keyword.other.special-tag.sea" },
+            "3": { "patterns": [{ "include": "source.ts" }] },
+            "4": { "name": "punctuation.definition.keyword.sea" }
+          }
+        }
+      ]
+    },
+    "sea-directives": {
+      "patterns": [
+        {
+          "name": "meta.directive.bind.sea",
+          "match": "(?:\\b(bind):([a-zA-Z0-9_-]+)|(:bind))(=(?:\"[^\"]*\"|'[^']*'|{[^}]+}))?",
+          "captures": {
+            "1": { "name": "support.type.directive.sea" },
+            "2": { "name": "entity.other.attribute-name.directive.sea" },
+            "3": { "name": "support.type.directive.sea" },
+            "4": { "patterns": [{ "include": "#attribute-value" }] }
+          }
+        },
+        {
+          "name": "meta.directive.event.sea",
+          "match": "(?:\\b(on):([a-zA-Z0-9_-]+)|(:on[a-zA-Z0-9_-]+))(=(?:\"[^\"]*\"|'[^']*'|{[^}]+}))?",
+          "captures": {
+            "1": { "name": "support.function.event.sea" },
+            "2": { "name": "entity.other.attribute-name.event.sea" },
+            "3": { "name": "support.function.event.sea" },
+            "4": { "patterns": [{ "include": "#attribute-value" }] }
+          }
+        },
+        {
+          "name": "meta.directive.class-style.sea",
+          "match": "(?:\\b(class|style|use|transition|in|out|animate):([a-zA-Z0-9_.-]+)|(:class|:style|:ref))(=(?:\"[^\"]*\"|'[^']*'|{[^}]+}))?",
+          "captures": {
+            "1": { "name": "support.type.directive.sea" },
+            "2": { "name": "entity.other.attribute-name.modifier.sea" },
+            "3": { "name": "support.type.directive.sea" },
+            "4": { "patterns": [{ "include": "#attribute-value" }] }
+          }
+        }
+      ]
+    },
+    "sea-interpolation": {
+      "begin": "(\\{)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.section.embedded.begin.sea" }
+      },
+      "end": "(\\})",
+      "endCaptures": {
+        "1": { "name": "punctuation.section.embedded.end.sea" }
+      },
+      "contentName": "meta.embedded.expression.sea",
+      "patterns": [
+        {
+          "include": "source.ts"
+        }
+      ]
+    },
+    "tag-attributes": {
+      "patterns": [
+        { "include": "#sea-directives" },
+        { "include": "text.html.basic#attribute" }
+      ]
+    },
+    "attribute-value": {
+      "patterns": [
+        {
+          "begin": "(\\{)",
+          "beginCaptures": { "1": { "name": "punctuation.section.embedded.begin.sea" } },
+          "end": "(\\})",
+          "endCaptures": { "1": { "name": "punctuation.section.embedded.end.sea" } },
+          "patterns": [{ "include": "source.ts" }]
+        },
+        {
+          "begin": "(\")",
+          "beginCaptures": { "1": { "name": "punctuation.definition.string.begin.html" } },
+          "end": "(\")",
+          "endCaptures": { "1": { "name": "punctuation.definition.string.end.html" } },
+          "patterns": [{ "include": "#sea-interpolation" }]
+        },
+        {
+          "begin": "(')",
+          "beginCaptures": { "1": { "name": "punctuation.definition.string.begin.html" } },
+          "end": "(')",
+          "endCaptures": { "1": { "name": "punctuation.definition.string.end.html" } },
+          "patterns": [{ "include": "#sea-interpolation" }]
+        }
+      ]
+    }
+  }
+}

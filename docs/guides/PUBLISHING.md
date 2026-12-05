@@ -1,0 +1,136 @@
+# Publishing, Changesets & Dual-Repo Sync Guide
+
+This guide documents how Sea Framework manages open-source synchronization (`https://github.com/sea-fr/sea`), 2-way Pull Request mirroring back into the private monorepo, automated PR code & security audits, Changeset release management, and publishing all **16 packages** under the **`@sea-fr/*`** scope to **npm** and **GitHub Packages**.
+
+---
+
+## 1. Forward Public Repository Sync (`Private -> https://github.com/sea-fr/sea`)
+
+The public repository mirrors **only**:
+
+- All 16 publishable library packages under `packages/*`
+- Technical documentation (`docs/`, `README.md`, `CHANGELOG.md`, `templates/`, `editors/`, `benchmarks/`)
+- Runnable standalone examples under `examples/`
+- Open-source compliance & governance files (`LICENSE`, `NOTICE`, `GOVERNANCE.md`, `MAINTAINERS.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, `.editorconfig`, `.changeset/`, `.github/`)
+- Library tests (`tests/` excluding showcase/website specs) and release tooling (`scripts/`)
+
+Website and private workspace sources (`src/`, `public/`, `index.html`, `vite.config.ts`, `playground/`, `workspace/`, `packages/e2e/`, website/playground tests) are strictly excluded and asserted absent after every sync.
+
+```bash
+# Generate clean sanitized mirror in .sea-public-repo/
+npm run sync:public
+
+# Sync, commit, and fast-forward push directly to https://github.com/sea-fr/sea.git (branch main)
+GH_PAT=<token> npm run sync:public:push
+```
+
+> Automated GitHub Actions sync (`.github/workflows/sync-public.yml`) requires a Personal Access Token (`GH_PAT` or `PUBLIC_REPO_TOKEN`) with **Contents: Read and write** and **Workflows: Read and write** (or Classic PAT scopes `repo` + `workflow`) on `sea-fr/sea` so `.github/workflows/` files can be synced. The workflow excludes `.github/workflows/sync-public.yml` itself from the public mirror so the public repository never attempts to self-sync.
+
+---
+
+## 2. 2-Way Sync (`Public PR -> Private Repo`)
+
+When community contributors open or merge a Pull Request on `https://github.com/sea-fr/sea`, `scripts/sync-from-public-pr.mjs` and `.github/workflows/two-way-sync.yml` mirror approved changes back to the private repository safely:
+
+- Enforces an explicit allowlist (`packages/`, `docs/`, `examples/`, `templates/`, `editors/`, `benchmarks/`, `scripts/`, `tests/`, `.github/`, `.changeset/`, plus OSS root docs)
+- Rejects path traversals (`..`), symlinks, and any attempt to touch protected private/website files (`src/`, `public/`, `playground/`, `packages/e2e/`, `package.json`, `vite.config.ts`)
+- Preserves contributor attribution via `Co-authored-by` trailers and optionally opens/updates a Pull Request in the private repo
+
+```bash
+# Preview changes from a public PR (#42) without modifying private files
+npm run sync:reverse -- --pr 42 --strict --dry-run
+
+# Apply, commit, push to branch sync/public-pr-42, and open a PR in the private repo
+PRIVATE_REPO_TOKEN=<token> PRIVATE_REPO=<owner/private-repo> PRIVATE_REPO_URL=https://github.com/<owner>/<private-repo>.git \
+  npm run sync:reverse -- --pr 42 --strict --commit --push --open-pr
+```
+
+---
+
+## 3. Automated PR Code & Security Review
+
+Every PR targeting `https://github.com/sea-fr/sea` runs `.github/workflows/pr-security-review.yml` (`scripts/review-public-pr.mjs`):
+
+- **Secret & Token Leak Detection (`SEC001`)**: flags GitHub PATs, npm tokens, AWS/Google API keys, and private key blocks
+- **Code/Shell Execution & DOM Sinks (`SEC002`–`SEC004`)**: flags `eval`/`new Function`, shell command interpolation, and unsanitized HTML sinks
+- **Private Boundary Enforcement (`SEC005`)**: blocks PRs touching website/private directories
+- **Workflow & Lifecycle Safety (`SEC006`)**: blocks `preinstall`/`postinstall` injections, `curl | sh`, and unsafe PR head checkouts
+- **Framework Secret Isolation (`SEC007`)**: blocks importing `@sea/env/*/private` inside `.sea` UI components
+- **Quality & Changeset Hygiene (`QUAL001`–`QUAL006`)**: catches deep sibling `src/` imports, `workspace:` protocol leaks, `debugger;`, missing test updates, and missing `.changeset/*.md` entries
+
+```bash
+# Scan the full public codebase
+npm run pr:review -- --all
+
+# Scan a git PR diff and generate Markdown summary
+npm run pr:review -- --base origin/main --head HEAD --out-md .pr-review.md
+```
+
+---
+
+## 4. Release Versioning with Changesets (`scripts/changeset.mjs`)
+
+Sea Framework uses Changeset markdown notes under `.changeset/` to coordinate semver bumps, topological dependent package bumps (`updateInternalDependencies: "patch"`), per-package + root `CHANGELOG.md` entries, and publishing to `@sea-fr/*`.
+
+```bash
+# 1. Create a changeset (interactive or non-interactive flags)
+npm run changeset:add -- --pkg @sea-fr/compiler,@sea-fr/cli --bump minor --summary "Add incremental compiler cache"
+
+# 2. Preview which packages and dependents will bump
+npm run changeset:status
+
+# 3. Apply version bumps, update internal dependencies & changelogs, rebuild all 16 packages
+npm run changeset:version
+
+# 4. Preview or publish all @sea-fr/* packages to npm and GitHub Releases + GitHub Packages
+npm run changeset:publish -- --dry-run
+NPM_TOKEN=<token> GITHUB_TOKEN=<token> npm run changeset:publish
+```
+
+> Both `@sea/<name>` and `@sea-fr/<name>` package names are accepted in `.changeset/*.md` frontmatter. During publishing, `scripts/prepare-publish.mjs` rewrites compiled specifier imports inside staged `dist/**/*.{js,mjs,cjs,d.ts}` files from `@sea/*` to `@sea-fr/*` automatically so workspace builds remain intact.
+
+---
+
+## 5. Direct Publishing to npm (`@sea-fr/*`) & GitHub Packages
+
+```bash
+# Staging npm preview / publish (@sea-fr/*, dist-tag: staging)
+npm run publish:npm:staging:dry-run
+NPM_TOKEN=<token> npm run publish:npm:staging
+
+# Production npm publish (@sea-fr/*, dist-tag: latest)
+NPM_TOKEN=<token> npm run publish:npm
+
+# Publish @sea-fr/* to GitHub Packages + GitHub Release on sea-fr/sea
+npm run publish:github:dry-run
+GITHUB_TOKEN=<token> npm run publish:github
+```
+
+---
+
+## 6. VS Code Extension (`sea-fr.sea-vscode`) — Marketplace & Open VSX
+
+```bash
+# Build standalone .release-artifacts/sea-vscode-<version>.vsix
+npm run vscode:package
+
+# Preview or publish to VS Code Marketplace + Open VSX
+npm run publish:vscode:dry-run
+VSCE_PAT=<token> OVSX_PAT=<token> npm run publish:vscode
+```
+
+---
+
+## 7. GitHub Actions Secrets Reference
+
+Never commit credentials to git. Configure these repository/organization secrets:
+
+- `NPM_TOKEN` — npm Automation token with publish access to `@sea-fr`
+- `GH_PAT` (or `PUBLIC_REPO_TOKEN`) — Fine-grained PAT (Resource owner `sea-fr`) with `Contents: Read and write` + `Workflows: Read and write` on `sea-fr/sea` (or Classic PAT with `repo` + `workflow`), required by `.github/workflows/sync-public.yml`
+- `PUBLIC_REPO_URL` — Optional HTTPS clone URL override for the public target repo (defaults to `https://github.com/sea-fr/sea.git`)
+- `GITHUB_TOKEN` — Built-in GitHub Actions token (or PAT with `repo` + `write:packages` locally)
+- `PRIVATE_REPO_TOKEN` — GitHub PAT with `Contents: Read and write`, `Pull requests: Read and write`, and `Workflows: Read and write` (or Classic PAT `repo` + `workflow`) for pushing 2-way sync branches & opening PRs in the private monorepo
+- `PRIVATE_REPO` — Private target repo slug (`owner/private-repo`)
+- `PRIVATE_REPO_URL` — HTTPS clone URL of the private target repo
+- `VSCE_PAT` — Azure DevOps PAT (`Marketplace -> Manage`) for `sea-fr.sea-vscode`
+- `OVSX_PAT` — Open VSX PAT for publishing `sea-fr.sea-vscode` to `open-vsx.org`

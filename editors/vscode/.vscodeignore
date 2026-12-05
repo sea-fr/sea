@@ -1,0 +1,7 @@
+src/**
+tsconfig.json
+*.tsbuildinfo
+*.vsix
+node_modules/**
+.vscode-test/**
+.git/**

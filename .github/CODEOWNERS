@@ -1,0 +1,13 @@
+# Default owners for all files in Sea Framework
+* @sea-fr @budhijokos
+
+# Core compiler, security boundary, SSR & kit adapters
+/packages/compiler/ @sea-fr @budhijokos
+/packages/server/ @sea-fr @budhijokos
+/packages/kit/ @sea-fr @budhijokos
+/packages/vite-plugin/ @sea-fr @budhijokos
+
+# Release, sync, security review automation & workflows
+/scripts/ @sea-fr @budhijokos
+/.github/ @sea-fr @budhijokos
+/SECURITY.md @sea-fr @budhijokos

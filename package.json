@@ -1,0 +1,73 @@
+{
+  "name": "sea-framework",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Compiler-first, fine-grained reactive TypeScript UI & fullstack framework without a Virtual DOM.",
+  "license": "MIT",
+  "author": "Sea Framework Authors",
+  "homepage": "https://github.com/sea-fr/sea#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sea-fr/sea.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sea-fr/sea/issues"
+  },
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "prepare": "node scripts/link-workspaces.mjs",
+    "build:packages": "node scripts/build-all.mjs",
+    "clean": "rm -rf dist packages/*/dist .release-artifacts",
+    "lint": "tsc --noEmit",
+    "format": "prettier --write \"**/*.sea\"",
+    "format:check": "prettier --check \"**/*.sea\"",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "bench": "node --import tsx/esm benchmarks/runner.ts",
+    "publish:check": "node scripts/prepare-publish.mjs --check",
+    "publish:pack": "node scripts/prepare-publish.mjs --pack --out-dir .release-artifacts",
+    "publish:npm:staging": "node scripts/publish-npm.mjs --staging",
+    "publish:npm:staging:dry-run": "node scripts/publish-npm.mjs --staging --dry-run",
+    "publish:npm": "node scripts/publish-npm.mjs --prod",
+    "publish:npm:canonical": "node scripts/publish-npm.mjs --prod --scope @sea",
+    "publish:github": "node scripts/publish-github.mjs --release --packages",
+    "publish:github:dry-run": "node scripts/publish-github.mjs --release --packages --dry-run",
+    "publish:github:packages": "node scripts/publish-github.mjs --packages",
+    "publish:github:release": "node scripts/publish-github.mjs --release",
+    "sync:public": "node scripts/sync-public-repo.mjs --out .sea-public-repo",
+    "sync:public:push": "node scripts/sync-public-repo.mjs --out .sea-public-repo --push",
+    "sync:reverse": "node scripts/sync-from-public-pr.mjs",
+    "pr:review": "node scripts/review-public-pr.mjs",
+    "changeset": "node scripts/changeset.mjs status",
+    "changeset:add": "node scripts/changeset.mjs add",
+    "changeset:status": "node scripts/changeset.mjs status",
+    "changeset:version": "node scripts/changeset.mjs version",
+    "changeset:publish": "node scripts/changeset.mjs publish",
+    "vscode:build": "node scripts/build-vscode-extension.mjs --skip-vsix",
+    "vscode:package": "node scripts/build-vscode-extension.mjs --out-dir .release-artifacts",
+    "publish:vscode:dry-run": "node scripts/publish-vscode.mjs --dry-run",
+    "publish:vscode:marketplace": "node scripts/publish-vscode.mjs --marketplace",
+    "publish:vscode:ovsx": "node scripts/publish-vscode.mjs --ovsx",
+    "publish:vscode": "node scripts/publish-vscode.mjs --all"
+  },
+  "devDependencies": {
+    "@babel/parser": "^8.1.3",
+    "@types/node": "^26.6.11",
+    "dotenv": "^18.0.10",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "lucide-react": "^1.84.0",
+    "magic-string": "^1.4.5",
+    "prettier": "^3.10.1",
+    "tsx": "^4.21.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

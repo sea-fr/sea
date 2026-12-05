@@ -1,0 +1,155 @@
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { applyChangesetVersion } from './changeset.mjs';
+import { runPreparePublish, withTempNpmrc } from './prepare-publish.mjs';
+
+export const DEFAULT_NPM_SCOPE = '@sea-fr';
+
+export function formatUtcTimestamp(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return (
+    `${date.getUTCFullYear()}` +
+    `${pad(date.getUTCMonth() + 1)}` +
+    `${pad(date.getUTCDate())}` +
+    `${pad(date.getUTCHours())}` +
+    `${pad(date.getUTCMinutes())}` +
+    `${pad(date.getUTCSeconds())}`
+  );
+}
+
+export function parseNpmArgs(argv) {
+  let mode = 'staging';
+  let tag = '';
+  let registry = '';
+  let scope = process.env.NPM_SCOPE || DEFAULT_NPM_SCOPE;
+  let prerelease = '';
+  let dryRun = false;
+  let skipBuild = false;
+  let provenance = false;
+  let fromChangeset = false;
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--staging') mode = 'staging';
+    else if (arg === '--prod' || arg === '--production') mode = 'prod';
+    else if (arg === '--dry-run') dryRun = true;
+    else if (arg === '--skip-build') skipBuild = true;
+    else if (arg === '--provenance') provenance = true;
+    else if (arg === '--from-changeset') fromChangeset = true;
+    else if (arg === '--tag' && argv[i + 1]) tag = argv[++i];
+    else if (arg.startsWith('--tag=')) tag = arg.slice('--tag='.length);
+    else if (arg === '--registry' && argv[i + 1]) registry = argv[++i];
+    else if (arg.startsWith('--registry=')) registry = arg.slice('--registry='.length);
+    else if (arg === '--scope' && argv[i + 1]) scope = argv[++i];
+    else if (arg.startsWith('--scope=')) scope = arg.slice('--scope='.length);
+    else if (arg === '--prerelease') {
+      const next = argv[i + 1];
+      if (next && !next.startsWith('-')) {
+        prerelease = argv[++i];
+      } else {
+        prerelease = `staging.${formatUtcTimestamp()}`;
+      }
+    } else if (arg.startsWith('--prerelease=')) {
+      prerelease = arg.slice('--prerelease='.length) || `staging.${formatUtcTimestamp()}`;
+    }
+  }
+
+  const isStaging = mode === 'staging';
+  const resolvedRegistry =
+    registry ||
+    (isStaging
+      ? process.env.NPM_STAGING_REGISTRY || process.env.NPM_REGISTRY || 'https://registry.npmjs.org'
+      : 'https://registry.npmjs.org');
+  const resolvedTag = tag || (isStaging ? process.env.NPM_STAGING_TAG || 'staging' : 'latest');
+
+  if (mode === 'prod' && resolvedTag === 'staging') {
+    throw new Error('Refusing --prod publish with tag "staging". Specify --tag latest.');
+  }
+
+  return {
+    mode,
+    isStaging,
+    tag: resolvedTag,
+    registry: resolvedRegistry,
+    scope: scope === 'canonical' || scope === '@sea' ? '' : scope,
+    prerelease,
+    dryRun,
+    skipBuild,
+    fromChangeset,
+    provenance: provenance || (!isStaging && process.env.GITHUB_ACTIONS === 'true'),
+  };
+}
+
+function hasNpmSession(registry, token) {
+  if (token) return true;
+  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  try {
+    withTempNpmrc({ registry, token: '' }, (env) => {
+      execFileSync(npmCmd, ['whoami', '--registry', registry], {
+        env,
+        stdio: ['ignore', 'ignore', 'ignore'],
+      });
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function publishToNpm(rawOpts = {}) {
+  const opts = {
+    mode: 'staging',
+    isStaging: true,
+    tag: process.env.NPM_STAGING_TAG || 'staging',
+    registry: process.env.NPM_STAGING_REGISTRY || process.env.NPM_REGISTRY || 'https://registry.npmjs.org',
+    scope: process.env.NPM_SCOPE || DEFAULT_NPM_SCOPE,
+    prerelease: '',
+    dryRun: false,
+    skipBuild: false,
+    fromChangeset: false,
+    provenance: false,
+    ...rawOpts,
+  };
+
+  if (opts.fromChangeset) {
+    applyChangesetVersion({
+      snapshot: opts.isStaging && opts.prerelease ? opts.prerelease : '',
+      dryRun: opts.dryRun,
+    });
+  }
+
+  const token = process.env.NPM_TOKEN || process.env.NODE_AUTH_TOKEN || '';
+
+  console.log(
+    `[publish-npm] Target mode=${opts.mode} | scope=${opts.scope || '@sea'} | registry=${opts.registry} | tag=${opts.tag}` +
+      `${opts.prerelease ? ` | prerelease=${opts.prerelease}` : ''}${opts.dryRun ? ' | dry-run' : ''}`
+  );
+
+  if (!opts.dryRun && !hasNpmSession(opts.registry, token)) {
+    throw new Error(
+      `Missing npm credentials for ${opts.registry}. Set NPM_TOKEN (or NODE_AUTH_TOKEN), run \`npm login --registry=${opts.registry}\`, or pass --dry-run.`
+    );
+  }
+
+  return runPreparePublish({
+    pack: false,
+    publish: true,
+    dryRun: opts.dryRun,
+    skipBuild: opts.skipBuild,
+    provenance: opts.provenance,
+    tag: opts.tag,
+    registry: opts.registry,
+    scope: opts.scope,
+    prerelease: opts.prerelease,
+    outDir: '.release-artifacts',
+    token,
+  });
+}
+
+const isMainModule =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  publishToNpm(parseNpmArgs(process.argv.slice(2)));
+}

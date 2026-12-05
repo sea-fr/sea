@@ -1,0 +1,91 @@
+name: 2-Way Sync (Public -> Private)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed, labeled]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Public PR number to mirror back to the private repository'
+        required: true
+        type: string
+      open_pr:
+        description: 'Open or update a PR in the private repository'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: two-way-sync-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  mirror-to-private:
+    name: Mirror Verified Public PR to Private Repo
+    runs-on: ubuntu-latest
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && (
+        github.event.pull_request.merged == true ||
+        (github.event.action == 'labeled' && github.event.label.name == 'sync-to-private')
+      ))
+
+    steps:
+      - name: Check required private sync secrets
+        id: check_secrets
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          PRIVATE_REPO: ${{ secrets.PRIVATE_REPO }}
+          PRIVATE_REPO_URL: ${{ secrets.PRIVATE_REPO_URL }}
+        run: |
+          if [ -z "$PRIVATE_REPO_TOKEN" ] || [ -z "$PRIVATE_REPO" ] || [ -z "$PRIVATE_REPO_URL" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "PRIVATE_REPO_TOKEN / PRIVATE_REPO / PRIVATE_REPO_URL secrets not configured; skipping remote push."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout public repository
+        uses: actions/checkout@v7
+        with:
+          path: public-src
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Enforce public boundary & security gate before reverse sync
+        working-directory: public-src
+        run: |
+          PR_NUM="${{ github.event.pull_request.number || inputs.pr_number }}"
+          node scripts/review-public-pr.mjs --all --fail-on high
+
+      - name: Checkout private target repository
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          PRIVATE_REPO_URL: ${{ secrets.PRIVATE_REPO_URL }}
+        run: |
+          AUTH_URL=$(printf '%s' "$PRIVATE_REPO_URL" | sed -E "s|^https://|https://x-access-token:${PRIVATE_REPO_TOKEN}@|")
+          git clone --depth=50 "$AUTH_URL" private-target
+
+      - name: Apply strict allowlisted 2-way sync and open private PR
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          PRIVATE_REPO: ${{ secrets.PRIVATE_REPO }}
+          PRIVATE_REPO_URL: ${{ secrets.PRIVATE_REPO_URL }}
+          PRIVATE_BASE_BRANCH: ${{ vars.PRIVATE_BASE_BRANCH || 'main' }}
+        run: |
+          PR_NUM="${{ github.event.pull_request.number || inputs.pr_number }}"
+          ARGS="--public-dir public-src --target-dir private-target --pr $PR_NUM --strict --commit --push"
+          if [ "${{ github.event_name != 'workflow_dispatch' || inputs.open_pr == true }}" = "true" ]; then
+            ARGS="$ARGS --open-pr"
+          fi
+          node public-src/scripts/sync-from-public-pr.mjs $ARGS

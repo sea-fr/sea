@@ -1,0 +1,47 @@
+<script lang="ts">
+  import { Form } from '@sea-fr/router';
+  import type { TodoItem } from './index.server';
+
+  interface Props {
+    data?: {
+      items: TodoItem[];
+    };
+  }
+
+  let { data }: Props = props();
+  let draft = state('');
+  const items = derive(() => data?.items ?? []);
+</script>
+
+<template>
+  <section class="todos">
+    <h1>SeaKit Fullstack Todos</h1>
+
+    <Form method="post" action="?/add" invalidate="todos:list" on:submit={() => { draft = ''; }}>
+      <input name="title" type="text" placeholder="Add a task..." bind:value={draft} required />
+      <button type="submit">Add Todo</button>
+    </Form>
+
+    <ul>
+      {#each items as item (item.id)}
+        <li class:done={item.done}>{item.title}</li>
+      {:else}
+        <li>No todos yet.</li>
+      {/each}
+    </ul>
+  </section>
+</template>
+
+<style>
+  .todos {
+    font-family: system-ui, sans-serif;
+    max-width: 520px;
+    margin: 3rem auto;
+    padding: 1.5rem;
+  }
+
+  .done {
+    text-decoration: line-through;
+    opacity: 0.65;
+  }
+</style>

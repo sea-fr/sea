@@ -1,0 +1,60 @@
+{
+  "name": "@sea/testing",
+  "version": "0.1.0",
+  "description": "Official testing utilities for Sea Framework components, fine-grained reactivity, SSR streaming, Selective Islands, routers, and SeaKit actions.",
+  "license": "MIT",
+  "author": "Sea Framework Authors",
+  "homepage": "https://github.com/sea-fr/sea/tree/main/packages/testing#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sea-fr/sea.git",
+    "directory": "packages/testing"
+  },
+  "bugs": {
+    "url": "https://github.com/sea-fr/sea/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "seaPlatform": "node",
+  "keywords": ["sea", "testing", "vitest", "dom", "ssr", "streaming", "islands"],
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "dependencies": {
+    "@sea/compiler": "0.1.0",
+    "@sea/dom": "0.1.0",
+    "@sea/kit": "0.1.0",
+    "@sea/reactivity": "0.1.0",
+    "@sea/router": "0.1.0",
+    "@sea/runtime": "0.1.0",
+    "@sea/server": "0.1.0",
+    "@sea/shared": "0.1.0",
+    "@sea/types": "0.1.0"
+  },
+  "peerDependencies": {
+    "happy-dom": ">=15.0.0"
+  },
+  "peerDependenciesMeta": {
+    "happy-dom": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

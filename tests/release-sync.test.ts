@@ -1,0 +1,958 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  buildVscodeExtension,
+  DEFAULT_PUBLISHER,
+  parseVscodeBuildArgs,
+  readZipEntries,
+} from '../scripts/build-vscode-extension.mjs';
+import {
+  addChangeset,
+  applyChangesetVersion,
+  bumpSemver,
+  computeReleasePlan,
+  parseChangesetArgs,
+  parseChangesetMarkdown,
+} from '../scripts/changeset.mjs';
+import {
+  collectWorkspacePackages,
+  formatPrereleaseVersion,
+  PACKAGE_ORDER,
+  stagePackages,
+  transformPackageName,
+} from '../scripts/prepare-publish.mjs';
+import { parseGitHubArgs } from '../scripts/publish-github.mjs';
+import { DEFAULT_NPM_SCOPE, parseNpmArgs } from '../scripts/publish-npm.mjs';
+import {
+  parseVscodePublishArgs,
+  publishVscodeExtension,
+} from '../scripts/publish-vscode.mjs';
+import {
+  analyzePrChanges,
+  formatReviewMarkdown,
+  reviewPublicPr,
+  scanFileSecurityAndQuality,
+} from '../scripts/review-public-pr.mjs';
+import {
+  isAllowedPublicToPrivatePath,
+  isProtectedPrivatePath,
+  syncFromPublicPr,
+} from '../scripts/sync-from-public-pr.mjs';
+import {
+  DEFAULT_REMOTE_URL,
+  FORBIDDEN_WEBSITE_PATHS,
+  parseArgs,
+  syncPublicRepo,
+  withGitAuthEnv,
+} from '../scripts/sync-public-repo.mjs';
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('Public Repository Sync & Release Publishing', () => {
+  it('syncs only library packages, documentation, and OSS compliance files to public mirror', () => {
+    const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-sync-test-'));
+    tempDirs.push(tmpOut);
+
+    const result = syncPublicRepo({ outDir: tmpOut, initGit: false });
+
+    expect(result.remoteUrl).toBe(DEFAULT_REMOTE_URL);
+    expect(DEFAULT_REMOTE_URL).toBe('https://github.com/sea-fr/sea.git');
+    expect(result.packageCount).toBe(PACKAGE_ORDER.length);
+    expect(PACKAGE_ORDER.length).toBe(16);
+
+    // Open-source, docs, and VS Code extension source assets present
+    for (const file of [
+      'README.md',
+      'LICENSE',
+      'NOTICE',
+      'GOVERNANCE.md',
+      'MAINTAINERS.md',
+      'CONTRIBUTING.md',
+      'CODE_OF_CONDUCT.md',
+      'SECURITY.md',
+      'SUPPORT.md',
+      'CHANGELOG.md',
+      '.editorconfig',
+      '.changeset/config.json',
+      '.changeset/README.md',
+      'docs/guides/PUBLISHING.md',
+      'examples/README.md',
+      'examples/counter/package.json',
+      'examples/counter/src/App.sea',
+      'examples/fullstack-todos/package.json',
+      'examples/fullstack-todos/src/pages/index.server.ts',
+      'examples/fullstack-todos/src/pages/index.sea',
+      '.github/CODEOWNERS',
+      '.github/FUNDING.yml',
+      '.github/dependabot.yml',
+      '.github/workflows/ci.yml',
+      '.github/workflows/publish.yml',
+      '.github/workflows/pr-security-review.yml',
+      '.github/workflows/two-way-sync.yml',
+      '.github/ISSUE_TEMPLATE/config.yml',
+      '.github/PULL_REQUEST_TEMPLATE.md',
+      'scripts/publish-npm.mjs',
+      'scripts/publish-github.mjs',
+      'scripts/sync-from-public-pr.mjs',
+      'scripts/review-public-pr.mjs',
+      'scripts/changeset.mjs',
+      'scripts/build-vscode-extension.mjs',
+      'scripts/publish-vscode.mjs',
+      'editors/vscode/package.json',
+      'editors/vscode/.vscodeignore',
+      'editors/vscode/CHANGELOG.md',
+      'editors/vscode/LICENSE',
+      'editors/vscode/images/sea-icon.png',
+      'editors/vscode/syntaxes/sea.tmLanguage.json',
+    ]) {
+      expect(fs.existsSync(path.join(tmpOut, file))).toBe(true);
+    }
+
+    // Build output inside editors/vscode/dist must not pollute git mirror
+    expect(fs.existsSync(path.join(tmpOut, 'editors', 'vscode', 'dist'))).toBe(false);
+
+    // Private-only sync workflow must NOT be synced to public repo (avoids self-sync loops)
+    expect(fs.existsSync(path.join(tmpOut, '.github', 'workflows', 'sync-public.yml'))).toBe(false);
+
+    // Sanitized package-lock.json preserves CI lockfile while stripping website & e2e workspace entries
+    const syncedLock = JSON.parse(fs.readFileSync(path.join(tmpOut, 'package-lock.json'), 'utf8'));
+    expect(syncedLock.name).toBe('sea-framework');
+    expect(syncedLock.packages[''].name).toBe('sea-framework');
+    expect(syncedLock.packages[''].dependencies).toBeUndefined();
+    expect(syncedLock.packages['packages/e2e']).toBeUndefined();
+    expect(syncedLock.packages['node_modules/@sea/e2e']).toBeUndefined();
+
+    // Website & private E2E paths excluded
+    for (const forbidden of FORBIDDEN_WEBSITE_PATHS) {
+      expect(fs.existsSync(path.join(tmpOut, forbidden))).toBe(false);
+    }
+    expect(fs.existsSync(path.join(tmpOut, 'tests', 'cloudflare-deploy.test.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(tmpOut, 'tests', 'llms-agent.test.ts'))).toBe(false);
+
+    // Root sanitized package.json keeps release & vscode scripts while dropping website deps
+    const syncedPkg = JSON.parse(fs.readFileSync(path.join(tmpOut, 'package.json'), 'utf8'));
+    expect(syncedPkg.name).toBe('sea-framework');
+    expect(syncedPkg.scripts['publish:npm:staging']).toBeDefined();
+    expect(syncedPkg.scripts['publish:github']).toBeDefined();
+    expect(syncedPkg.scripts['sync:reverse']).toBeDefined();
+    expect(syncedPkg.scripts['pr:review']).toBeDefined();
+    expect(syncedPkg.scripts['changeset:version']).toBeDefined();
+    expect(syncedPkg.scripts['changeset:publish']).toBeDefined();
+    expect(syncedPkg.scripts['vscode:package']).toBeDefined();
+    expect(syncedPkg.scripts['publish:vscode:marketplace']).toBeDefined();
+    expect(syncedPkg.scripts['publish:vscode:ovsx']).toBeDefined();
+    expect(syncedPkg.scripts['publish:vscode']).toBeDefined();
+    expect(syncedPkg.scripts['dev']).toBeUndefined();
+    expect(syncedPkg.dependencies).toBeUndefined();
+
+    // Synced VS Code manifest carries publisher sea-fr
+    const syncedVsixPkg = JSON.parse(
+      fs.readFileSync(path.join(tmpOut, 'editors', 'vscode', 'package.json'), 'utf8')
+    );
+    expect(syncedVsixPkg.publisher).toBe('sea-fr');
+
+    // Every synced package carries LICENSE
+    for (const pkgDirName of PACKAGE_ORDER) {
+      expect(fs.existsSync(path.join(tmpOut, 'packages', pkgDirName, 'LICENSE'))).toBe(true);
+    }
+  });
+
+  it('parses npm staging, @sea-fr scope default, and GitHub publish options safely', () => {
+    expect(DEFAULT_NPM_SCOPE).toBe('@sea-fr');
+
+    const npmDefault = parseNpmArgs([]);
+    expect(npmDefault.mode).toBe('staging');
+    expect(npmDefault.isStaging).toBe(true);
+    expect(npmDefault.tag).toBe('staging');
+    expect(npmDefault.scope).toBe('@sea-fr');
+
+    const npmCanonicalOverride = parseNpmArgs(['--prod', '--scope', '@sea']);
+    expect(npmCanonicalOverride.mode).toBe('prod');
+    expect(npmCanonicalOverride.scope).toBe('');
+
+    const npmStagingPrerelease = parseNpmArgs([
+      '--staging',
+      '--prerelease',
+      'staging.42',
+      '--registry',
+      'http://localhost:4873',
+      '--dry-run',
+    ]);
+    expect(npmStagingPrerelease.prerelease).toBe('staging.42');
+    expect(npmStagingPrerelease.registry).toBe('http://localhost:4873');
+    expect(npmStagingPrerelease.dryRun).toBe(true);
+    expect(npmStagingPrerelease.scope).toBe('@sea-fr');
+
+    const npmProd = parseNpmArgs(['--prod']);
+    expect(npmProd.mode).toBe('prod');
+    expect(npmProd.tag).toBe('latest');
+    expect(npmProd.scope).toBe('@sea-fr');
+
+    const ghDefault = parseGitHubArgs([]);
+    expect(ghDefault.packages).toBe(true);
+    expect(ghDefault.release).toBe(true);
+    expect(ghDefault.scope).toBe('@sea-fr');
+  });
+
+  it('stages @sea-fr manifests and rewrites compiled dist/ specifiers without mutating source packages', () => {
+    expect(transformPackageName('@sea/compiler', '@sea-fr')).toBe('@sea-fr/compiler');
+    expect(transformPackageName('prettier-plugin-sea', '@sea-fr')).toBe('@sea-fr/prettier-plugin-sea');
+    expect(formatPrereleaseVersion('0.1.0', 'staging.1')).toBe('0.1.0-staging.1');
+
+    const basePackages = collectWorkspacePackages();
+    const { stagedMap, cleanup } = stagePackages(basePackages, {
+      scope: '@sea-fr',
+      prerelease: 'staging.1',
+      registry: 'https://npm.pkg.github.com',
+    });
+
+    try {
+      expect(stagedMap.size).toBe(16);
+      const cli = stagedMap.get('@sea-fr/cli');
+      expect(cli).toBeDefined();
+      expect(cli!.pkgJson.version).toBe('0.1.0-staging.1');
+      expect(cli!.pkgJson.publishConfig.registry).toBe('https://npm.pkg.github.com');
+      expect(cli!.pkgJson.dependencies['@sea-fr/compiler']).toBe('0.1.0-staging.1');
+      expect(cli!.pkgJson.dependencies['@sea-fr/prettier-plugin-sea']).toBe('0.1.0-staging.1');
+
+      // Compiled runtime dist files inside @sea-fr/* staging directories must rewrite @sea/* specifiers
+      const stagedCliDist = path.join(cli!.pkgDir, 'dist', 'index.js');
+      if (fs.existsSync(stagedCliDist)) {
+        const distContent = fs.readFileSync(stagedCliDist, 'utf8');
+        expect(distContent).toContain('@sea-fr/');
+        expect(distContent).not.toMatch(/['"]@sea\/(?:compiler|shared|vite-plugin)['"]/);
+      }
+
+      // Source workspace package.json & dist untouched
+      const sourceCli = basePackages.get('@sea/cli')!;
+      expect(sourceCli.pkgJson.name).toBe('@sea/cli');
+      expect(sourceCli.pkgJson.version).toBe('0.1.0');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('parses VS Code build & publish CLI flags and enforces PAT secrets in live mode', async () => {
+    expect(DEFAULT_PUBLISHER).toBe('sea-fr');
+
+    const buildOpts = parseVscodeBuildArgs(['--publisher', 'sea-fr', '--pre-release', '--out-dir', 'custom-out']);
+    expect(buildOpts.publisher).toBe('sea-fr');
+    expect(buildOpts.preRelease).toBe(true);
+    expect(buildOpts.outDir).toBe('custom-out');
+
+    const defaultPub = parseVscodePublishArgs([]);
+    expect(defaultPub.marketplace).toBe(true);
+    expect(defaultPub.ovsx).toBe(true);
+    expect(defaultPub.publisher).toBe('sea-fr');
+
+    const onlyOvsx = parseVscodePublishArgs(['--ovsx', '--pre-release', '--dry-run']);
+    expect(onlyOvsx.marketplace).toBe(false);
+    expect(onlyOvsx.ovsx).toBe(true);
+    expect(onlyOvsx.preRelease).toBe(true);
+    expect(onlyOvsx.dryRun).toBe(true);
+
+    const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-vsix-pub-'));
+    tempDirs.push(tmpOut);
+
+    const dryRunResult = await publishVscodeExtension({
+      outDir: tmpOut,
+      dryRun: true,
+      marketplace: true,
+      ovsx: true,
+    });
+    expect(dryRunResult.extensionId).toBe('sea-fr.sea-vscode');
+    expect(fs.existsSync(dryRunResult.vsixPath)).toBe(true);
+    expect(dryRunResult.results).toEqual([
+      expect.objectContaining({ registry: 'vscode-marketplace', status: 'dry-run' }),
+      expect.objectContaining({ registry: 'open-vsx', status: 'dry-run' }),
+    ]);
+
+    const prevVscePat = process.env.VSCE_PAT;
+    delete process.env.VSCE_PAT;
+    try {
+      await expect(
+        publishVscodeExtension({
+          skipBuild: true,
+          vsixPath: dryRunResult.vsixPath,
+          marketplace: true,
+          ovsx: false,
+          dryRun: false,
+        })
+      ).rejects.toThrow(/VSCE_PAT/);
+    } finally {
+      if (prevVscePat !== undefined) process.env.VSCE_PAT = prevVscePat;
+    }
+
+    const prevOvsxPat = process.env.OVSX_PAT;
+    delete process.env.OVSX_PAT;
+    try {
+      await expect(
+        publishVscodeExtension({
+          skipBuild: true,
+          vsixPath: dryRunResult.vsixPath,
+          marketplace: false,
+          ovsx: true,
+          dryRun: false,
+        })
+      ).rejects.toThrow(/OVSX_PAT/);
+    } finally {
+      if (prevOvsxPat !== undefined) process.env.OVSX_PAT = prevOvsxPat;
+    }
+  });
+
+  it('builds a valid standalone .vsix archive that runs syntax, LSP & formatting outside monorepo', async () => {
+    const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-vsix-build-'));
+    const isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-vsix-isolated-'));
+    tempDirs.push(tmpOut, isolatedDir);
+
+    const buildRes = await buildVscodeExtension({
+      outDir: tmpOut,
+      quiet: true,
+    });
+
+    expect(buildRes.publisher).toBe('sea-fr');
+    expect(buildRes.extensionId).toBe('sea-fr.sea-vscode');
+    expect(buildRes.vsixPath).toBeTruthy();
+    expect(fs.existsSync(buildRes.vsixPath!)).toBe(true);
+    expect(fs.existsSync(`${buildRes.vsixPath}.sha256`)).toBe(true);
+
+    // Validate standard ZIP CRC integrity via python3 zipfile module if available
+    try {
+      execFileSync('python3', ['-m', 'zipfile', '-t', buildRes.vsixPath!], { stdio: 'pipe' });
+    } catch {
+      // Optional binary guard
+    }
+
+    const entries = readZipEntries(fs.readFileSync(buildRes.vsixPath!));
+    for (const expectedEntry of [
+      '[Content_Types].xml',
+      'extension.vsixmanifest',
+      'extension/package.json',
+      'extension/README.md',
+      'extension/CHANGELOG.md',
+      'extension/LICENSE',
+      'extension/images/sea-icon.png',
+      'extension/language-configuration.json',
+      'extension/syntaxes/sea.tmLanguage.json',
+      'extension/snippets/sea.code-snippets',
+      'extension/dist/extension.js',
+      'extension/dist/server.js',
+    ]) {
+      expect(entries.has(expectedEntry)).toBe(true);
+    }
+
+    // Verify manifest & packaged package.json contain zero workspace:* links
+    const vsixManifest = entries.get('extension.vsixmanifest')!.toString('utf8');
+    expect(vsixManifest).toContain('Publisher="sea-fr"');
+    expect(vsixManifest).toContain('Id="sea-vscode"');
+
+    const packagedJson = JSON.parse(entries.get('extension/package.json')!.toString('utf8'));
+    expect(packagedJson.publisher).toBe('sea-fr');
+    expect(packagedJson.main).toBe('./dist/extension.js');
+    expect(packagedJson.dependencies).toBeUndefined();
+
+    // Verify PNG icon magic bytes & valid TextMate grammar
+    const iconBytes = entries.get('extension/images/sea-icon.png')!;
+    expect(Array.from(iconBytes.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    const tmGrammar = JSON.parse(entries.get('extension/syntaxes/sea.tmLanguage.json')!.toString('utf8'));
+    expect(tmGrammar.scopeName).toBe('source.sea');
+
+    // Unpack .vsix into a sterile non-monorepo directory with zero node_modules
+    for (const [entryName, data] of entries.entries()) {
+      const target = path.join(isolatedDir, entryName);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, data);
+    }
+
+    // 1. Verify bundled extension.js activates and executes completions, hover, diagnostics, definition & Prettier formatting
+    const sampleSeaPath = path.join(isolatedDir, 'Sample.sea');
+    const sampleSource = [
+      '<script lang="ts">',
+      '  let count=state(0)',
+      '  function increment() { count++ }',
+      '</script>',
+      '',
+      '<template>',
+      '  <button   on:click={increment}>{count}</button>',
+      '  < {unclosed',
+      '</template>',
+      '',
+      '<style>button{color:cyan}</style>',
+    ].join('\n');
+    fs.writeFileSync(sampleSeaPath, sampleSource, 'utf8');
+
+    const req = createRequire(import.meta.url);
+    const NodeModule = req('node:module');
+    const originalLoad = NodeModule._load;
+
+    const registeredProviders: Record<string, any> = {};
+    const recordedDiags: any[] = [];
+    const doc = {
+      uri: {
+        fsPath: sampleSeaPath,
+        toString: () => `file://${sampleSeaPath}`,
+      },
+      languageId: 'sea',
+      version: 1,
+      getText: () => sampleSource,
+    };
+
+    const mockVscode = {
+      DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2 },
+      CompletionItemKind: { Text: 0, Snippet: 14 },
+      StatusBarAlignment: { Right: 2 },
+      SymbolKind: { Variable: 12 },
+      Range: class {
+        constructor(public startLine: number, public startChar: number, public endLine: number, public endChar: number) {}
+      },
+      Diagnostic: class {
+        source = '';
+        code: any;
+        constructor(public range: any, public message: string, public severity: number) {}
+      },
+      CompletionItem: class {
+        detail?: string;
+        documentation?: any;
+        insertText?: any;
+        constructor(public label: string, public kind: number) {}
+      },
+      MarkdownString: class {
+        isTrusted = false;
+        constructor(public value: string) {}
+      },
+      SnippetString: class {
+        constructor(public value: string) {}
+      },
+      Hover: class {
+        constructor(public contents: any, public range?: any) {}
+      },
+      DocumentSymbol: class {
+        children: any[] = [];
+        constructor(public name: string, public detail: string, public kind: number, public range: any, public selectionRange: any) {}
+      },
+      TextEdit: class {
+        constructor(public range: any, public newText: string) {}
+      },
+      Location: class {
+        constructor(public uri: any, public range: any) {}
+      },
+      Uri: {
+        parse: (s: string) => ({ toString: () => s }),
+      },
+      workspace: {
+        workspaceFolders: [{ uri: { fsPath: isolatedDir } }],
+        textDocuments: [doc],
+        getConfiguration: () => ({
+          get: (_key: string, defaultVal: any) => defaultVal,
+        }),
+        onDidOpenTextDocument: () => ({ dispose: () => {} }),
+        onDidChangeTextDocument: () => ({ dispose: () => {} }),
+        onDidSaveTextDocument: () => ({ dispose: () => {} }),
+        onDidCloseTextDocument: () => ({ dispose: () => {} }),
+        onDidChangeConfiguration: () => ({ dispose: () => {} }),
+      },
+      window: {
+        activeTextEditor: { document: doc },
+        createStatusBarItem: () => ({ text: '', tooltip: '', show: () => {}, dispose: () => {} }),
+        showInformationMessage: () => {},
+      },
+      languages: {
+        createDiagnosticCollection: () => ({
+          set: (_uri: any, diags: any[]) => recordedDiags.push(...diags),
+          delete: () => {},
+          clear: () => {},
+          dispose: () => {},
+        }),
+        registerCompletionItemProvider: (_lang: string, provider: any) => {
+          registeredProviders.completion = provider;
+          return { dispose: () => {} };
+        },
+        registerHoverProvider: (_lang: string, provider: any) => {
+          registeredProviders.hover = provider;
+          return { dispose: () => {} };
+        },
+        registerDocumentSymbolProvider: (_lang: string, provider: any) => {
+          registeredProviders.symbol = provider;
+          return { dispose: () => {} };
+        },
+        registerDocumentFormattingEditProvider: (_lang: string, provider: any) => {
+          registeredProviders.format = provider;
+          return { dispose: () => {} };
+        },
+        registerDefinitionProvider: (_lang: string, provider: any) => {
+          registeredProviders.definition = provider;
+          return { dispose: () => {} };
+        },
+      },
+      commands: {
+        registerCommand: () => ({ dispose: () => {} }),
+        executeCommand: async () => {},
+      },
+    };
+
+    const extBundlePath = path.join(isolatedDir, 'extension', 'dist', 'extension.js');
+    NodeModule._load = function (request: string, parent: any, isMain: boolean) {
+      if (request === 'vscode') return mockVscode;
+      return originalLoad.call(this, request, parent, isMain);
+    };
+
+    let extModule: any;
+    try {
+      extModule = req(extBundlePath);
+      extModule.activate({ subscriptions: [] });
+    } finally {
+      NodeModule._load = originalLoad;
+    }
+
+    expect(registeredProviders.completion).toBeDefined();
+    expect(registeredProviders.hover).toBeDefined();
+    expect(registeredProviders.symbol).toBeDefined();
+    expect(registeredProviders.format).toBeDefined();
+    expect(registeredProviders.definition).toBeDefined();
+
+    // Unclosed `<` on line 7 emits a Sea compiler diagnostic
+    expect(recordedDiags.length).toBeGreaterThan(0);
+
+    // Completions inside template mustache trigger & element attribute slot
+    const blockCompletions = registeredProviders.completion.provideCompletionItems(doc, { line: 7, character: 5 });
+    expect(blockCompletions.some((c: any) => c.label === '{#if condition}')).toBe(true);
+    const attrCompletions = registeredProviders.completion.provideCompletionItems(doc, { line: 6, character: 10 });
+    expect(attrCompletions.some((c: any) => c.label === 'bind:value')).toBe(true);
+
+    // Hover docs on `state` primitive
+    const hover = registeredProviders.hover.provideHover(doc, { line: 1, character: 14 });
+    expect(hover?.contents?.value).toContain('state');
+
+    // Go-to-definition from template `increment` to script `function increment()`
+    const def = registeredProviders.definition.provideDefinition(doc, { line: 6, character: 23 });
+    expect(def?.range?.startLine).toBe(2);
+
+    // Document symbols
+    const symbols = registeredProviders.symbol.provideDocumentSymbols(doc);
+    expect(symbols.length).toBeGreaterThanOrEqual(2);
+
+    // Formatting via standalone extension bundle without unclosed `<` syntax error
+    const validDoc = {
+      ...doc,
+      uri: {
+        fsPath: path.join(isolatedDir, 'Valid.sea'),
+        toString: () => `file://${path.join(isolatedDir, 'Valid.sea')}`,
+      },
+      getText: () =>
+        '<script lang="ts">\nlet count=state(0)\n</script>\n<template><button   on:click={() => count++}>{count}</button></template>\n<style>button{color:cyan}</style>',
+    };
+    const edits = await registeredProviders.format.provideDocumentFormattingEdits(validDoc, { tabSize: 2 });
+    expect(edits.length).toBe(1);
+    expect(edits[0].newText).toContain('let count = state(0);');
+    expect(edits[0].newText).toContain('color: cyan;');
+
+    extModule.deactivate();
+
+    // 2. Verify standalone server.js stdio JSON-RPC LSP works directly from isolated folder
+    const serverBundlePath = path.join(isolatedDir, 'extension', 'dist', 'server.js');
+    const rpcInput = [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { rootUri: `file://${isolatedDir}`, capabilities: {} } },
+      {
+        jsonrpc: '2.0',
+        method: 'textDocument/didOpen',
+        params: {
+          textDocument: {
+            uri: validDoc.uri.toString(),
+            languageId: 'sea',
+            version: 1,
+            text: validDoc.getText(),
+          },
+        },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'textDocument/hover',
+        params: { textDocument: { uri: validDoc.uri.toString() }, position: { line: 1, character: 12 } },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'textDocument/formatting',
+        params: { textDocument: { uri: validDoc.uri.toString() }, options: { tabSize: 2, insertSpaces: true } },
+      },
+      { jsonrpc: '2.0', id: 4, method: 'shutdown' },
+      { jsonrpc: '2.0', method: 'exit' },
+    ]
+      .map((msg) => {
+        const body = JSON.stringify(msg);
+        return `Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`;
+      })
+      .join('');
+
+    const rpcProc = spawnSync(process.execPath, [serverBundlePath], {
+      input: rpcInput,
+      encoding: 'utf8',
+      cwd: isolatedDir,
+    });
+    expect(rpcProc.status).toBe(0);
+    expect(rpcProc.stdout).toContain('let count = state(0);');
+    expect(rpcProc.stdout).toContain('"id":2');
+    expect(rpcProc.stdout).toContain('"id":3');
+  });
+
+  it('manages Changeset release plans, dependent bumps, changelogs & @sea-fr normalization in isolation', async () => {
+    const cliOpts = parseChangesetArgs([
+      'add',
+      '--pkg',
+      '@sea-fr/shared',
+      '--bump',
+      'minor',
+      '--summary',
+      'Expose new invariant helper',
+    ]);
+    expect(cliOpts.command).toBe('add');
+    expect(cliOpts.packages).toEqual(['@sea-fr/shared']);
+    expect(cliOpts.bump).toBe('minor');
+    expect(cliOpts.scope).toBe('@sea-fr');
+
+    expect(bumpSemver('0.1.0', 'patch')).toBe('0.1.1');
+    expect(bumpSemver('0.1.0', 'minor')).toBe('0.2.0');
+    expect(bumpSemver('0.1.0', 'major')).toBe('1.0.0');
+    expect(bumpSemver('0.1.0', 'patch', 'staging', '20261204000000')).toBe('0.1.1-staging.20261204000000');
+
+    const parsed = parseChangesetMarkdown(
+      '---\n"@sea-fr/shared": minor\n"@sea/prettier-plugin": patch\n---\n\nAdd shared helper & formatter tweak.\n'
+    );
+    expect(parsed.releases.map((r) => `${r.name}:${r.type}`)).toEqual([
+      '@sea/shared:minor',
+      'prettier-plugin-sea:patch',
+    ]);
+
+    // Isolated workspace sandbox for full add -> plan -> version lifecycle
+    const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-changeset-sandbox-'));
+    tempDirs.push(sandbox);
+
+    fs.copyFileSync(path.resolve('CHANGELOG.md'), path.join(sandbox, 'CHANGELOG.md'));
+    fs.mkdirSync(path.join(sandbox, '.changeset'), { recursive: true });
+    fs.copyFileSync(
+      path.resolve('.changeset/config.json'),
+      path.join(sandbox, '.changeset/config.json')
+    );
+
+    for (const dirName of PACKAGE_ORDER) {
+      const destPkgDir = path.join(sandbox, 'packages', dirName);
+      fs.mkdirSync(destPkgDir, { recursive: true });
+      fs.copyFileSync(
+        path.resolve('packages', dirName, 'package.json'),
+        path.join(destPkgDir, 'package.json')
+      );
+    }
+
+    const created = await addChangeset({
+      rootDir: sandbox,
+      packages: ['@sea-fr/shared'],
+      bump: 'minor',
+      summary: 'Add invariant utility',
+    });
+    expect(fs.existsSync(created.filePath)).toBe(true);
+
+    const plan = computeReleasePlan({ rootDir: sandbox });
+    const sharedPlan = plan.releases.find((r) => r.canonicalName === '@sea/shared');
+    const compilerPlan = plan.releases.find((r) => r.canonicalName === '@sea/compiler');
+    expect(sharedPlan?.newVersion).toBe('0.2.0');
+    expect(sharedPlan?.scopedName).toBe('@sea-fr/shared');
+    // Internal dependency propagation bumps @sea/compiler by patch cleanly
+    expect(compilerPlan?.bump).toBe('patch');
+    expect(compilerPlan?.newVersion).toBe('0.1.1');
+
+    const applied = applyChangesetVersion({ rootDir: sandbox });
+    expect(applied.releases.length).toBeGreaterThan(2);
+
+    const updatedShared = JSON.parse(
+      fs.readFileSync(path.join(sandbox, 'packages/shared/package.json'), 'utf8')
+    );
+    const updatedCompiler = JSON.parse(
+      fs.readFileSync(path.join(sandbox, 'packages/compiler/package.json'), 'utf8')
+    );
+    expect(updatedShared.version).toBe('0.2.0');
+    expect(updatedCompiler.version).toBe('0.1.1');
+    expect(updatedCompiler.dependencies['@sea/shared']).toBe('0.2.0');
+
+    // Consumed changeset markdown removed and changelogs updated
+    expect(fs.existsSync(created.filePath)).toBe(false);
+    expect(fs.readFileSync(path.join(sandbox, 'packages/shared/CHANGELOG.md'), 'utf8')).toContain(
+      '0.2.0'
+    );
+    expect(fs.readFileSync(path.join(sandbox, 'CHANGELOG.md'), 'utf8')).toContain(
+      '@sea-fr/shared@0.2.0'
+    );
+  });
+
+  it('enforces strict allowlist & private-path shielding during 2-way public-to-private sync', async () => {
+    expect(isProtectedPrivatePath('src/App.tsx')).toBe(true);
+    expect(isProtectedPrivatePath('public/favicon.ico')).toBe(true);
+    expect(isProtectedPrivatePath('playground/src/sandbox.ts')).toBe(true);
+    expect(isProtectedPrivatePath('packages/e2e/tests/app.spec.ts')).toBe(true);
+    expect(isProtectedPrivatePath('../escape.txt')).toBe(true);
+    expect(isProtectedPrivatePath('vite.config.ts')).toBe(true);
+
+    expect(isAllowedPublicToPrivatePath('packages/compiler/src/index.ts')).toBe(true);
+    expect(isAllowedPublicToPrivatePath('examples/counter/src/App.sea')).toBe(true);
+    expect(isAllowedPublicToPrivatePath('docs/guides/PUBLISHING.md')).toBe(true);
+    expect(isAllowedPublicToPrivatePath('src/App.tsx')).toBe(false);
+
+    const publicDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-rev-pub-'));
+    const privateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-rev-priv-'));
+    tempDirs.push(publicDir, privateDir);
+
+    // Seed private repo with protected files and an existing package file
+    fs.mkdirSync(path.join(privateDir, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(privateDir, 'packages/shared/src'), { recursive: true });
+    fs.mkdirSync(path.join(privateDir, 'docs'), { recursive: true });
+    fs.writeFileSync(path.join(privateDir, 'src/App.tsx'), 'PRIVATE_WEBSITE_APP', 'utf8');
+    fs.writeFileSync(path.join(privateDir, 'vite.config.ts'), 'PRIVATE_VITE', 'utf8');
+    fs.writeFileSync(path.join(privateDir, 'packages/shared/src/stale.ts'), 'old', 'utf8');
+    fs.writeFileSync(path.join(privateDir, 'packages/shared/src/index.ts'), 'v1', 'utf8');
+
+    // Public PR adds docs + updates shared + tries sneaking into src/App.tsx & vite.config.ts
+    fs.mkdirSync(path.join(publicDir, 'packages/shared/src'), { recursive: true });
+    fs.mkdirSync(path.join(publicDir, 'examples/counter/src'), { recursive: true });
+    fs.mkdirSync(path.join(publicDir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(publicDir, 'packages/shared/src/index.ts'), 'v2-from-pr', 'utf8');
+    fs.writeFileSync(path.join(publicDir, 'examples/counter/src/App.sea'), '<template>hi</template>', 'utf8');
+    fs.writeFileSync(path.join(publicDir, 'src/App.tsx'), 'HIJACKED_WEBSITE', 'utf8');
+    fs.writeFileSync(path.join(publicDir, 'vite.config.ts'), 'HIJACKED_VITE', 'utf8');
+
+    // Non-strict mode copies safe paths, deletes stale public-scoped files, and skips protected files
+    const nonStrict = await syncFromPublicPr({
+      publicDir,
+      targetDir: privateDir,
+      strict: false,
+    });
+    expect(nonStrict.updates).toEqual([
+      'examples/counter/src/App.sea',
+      'packages/shared/src/index.ts',
+    ]);
+    expect(nonStrict.deletes).toContain('packages/shared/src/stale.ts');
+    expect(nonStrict.violations.map((v) => v.path)).toEqual(['src/App.tsx', 'vite.config.ts']);
+    expect(fs.readFileSync(path.join(privateDir, 'src/App.tsx'), 'utf8')).toBe('PRIVATE_WEBSITE_APP');
+    expect(fs.readFileSync(path.join(privateDir, 'vite.config.ts'), 'utf8')).toBe('PRIVATE_VITE');
+    expect(fs.readFileSync(path.join(privateDir, 'packages/shared/src/index.ts'), 'utf8')).toBe('v2-from-pr');
+
+    // Strict mode throws loudly when a public PR touches protected paths
+    await expect(
+      syncFromPublicPr({
+        publicDir,
+        targetDir: privateDir,
+        strict: true,
+      })
+    ).rejects.toThrow(/protected private\/website path/);
+  });
+
+  it('audits PR diffs for security vulnerabilities & quality rules and passes cleanly on repo', async () => {
+    const tmpPr = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-pr-review-'));
+    tempDirs.push(tmpPr);
+
+    fs.mkdirSync(path.join(tmpPr, 'packages/bad/src'), { recursive: true });
+    fs.mkdirSync(path.join(tmpPr, 'src'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpPr, 'packages/bad/src/leak.ts'),
+      [
+        `import { x } from '../../other/src/secret';`,
+        `const tok = '${'ghp_'}1234567890abcdefghij1234567890';`,
+        `eval('1 + 1');`,
+        `debugger;`,
+      ].join('\n'),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(tmpPr, 'packages/bad/src/Page.sea'),
+      `<script>\n  import { SECRET } from '@sea/env/static/private';\n</script>\n<template>{SECRET}</template>`,
+      'utf8'
+    );
+    fs.writeFileSync(path.join(tmpPr, 'src/hack.ts'), 'export const bad = true;\n', 'utf8');
+
+    const badReport = analyzePrChanges({
+      targetDir: tmpPr,
+      files: ['packages/bad/src/leak.ts', 'packages/bad/src/Page.sea', 'src/hack.ts'],
+      checkPublicBoundary: true,
+      checkPrPolicy: true,
+    });
+
+    expect(badReport.status).toBe('FAIL');
+    const ruleIds = new Set(badReport.findings.map((f) => f.ruleId));
+    expect(ruleIds.has('SEC001')).toBe(true);
+    expect(ruleIds.has('SEC002')).toBe(true);
+    expect(ruleIds.has('SEC005')).toBe(true);
+    expect(ruleIds.has('SEC007')).toBe(true);
+    expect(ruleIds.has('QUAL001')).toBe(true);
+    expect(ruleIds.has('QUAL002')).toBe(true);
+    expect(ruleIds.has('QUAL003')).toBe(true);
+    expect(ruleIds.has('QUAL004')).toBe(true);
+
+    const md = formatReviewMarkdown(badReport);
+    expect(md).toContain('<!-- sea-pr-review-bot -->');
+    expect(md).toContain('FAILED');
+    expect(md).toContain('SEC001');
+
+    // Inline ignore comment suppresses rule intentionally
+    const cleanFindings = scanFileSecurityAndQuality(
+      'packages/safe/src/ok.ts',
+      '// sea-review-ignore SEC002\nconst fn = new Function("return 1");'
+    );
+    expect(cleanFindings).toEqual([]);
+
+    // Current repository public codebase passes cleanly with zero findings
+    const repoAudit = await reviewPublicPr({ all: true, failOn: 'warn' });
+    expect(repoAudit.report.status).toBe('PASS');
+    expect(repoAudit.report.highCount).toBe(0);
+    expect(repoAudit.report.warnCount).toBe(0);
+  });
+
+  it('fast-forwards onto an existing non-empty remote without --force and configures isolated git auth env', () => {
+    const bareRemote = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-bare-remote-'));
+    const seedClone = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-seed-clone-'));
+    const mirrorDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-mirror-ff-'));
+    tempDirs.push(bareRemote, seedClone, mirrorDir);
+
+    execFileSync('git', ['init', '--bare', '-b', 'main'], { cwd: bareRemote, stdio: 'pipe' });
+    execFileSync('git', ['clone', bareRemote, seedClone], { stdio: 'pipe' });
+    execFileSync('git', ['checkout', '-B', 'main'], { cwd: seedClone, stdio: 'pipe' });
+    execFileSync('git', ['config', 'user.name', 'Seed Bot'], { cwd: seedClone, stdio: 'pipe' });
+    execFileSync('git', ['config', 'user.email', 'seed@sea-fr.dev'], { cwd: seedClone, stdio: 'pipe' });
+    fs.writeFileSync(path.join(seedClone, 'README.md'), 'initial public readme\n', 'utf8');
+    fs.writeFileSync(path.join(seedClone, 'stale-public-only.txt'), 'remove on sync\n', 'utf8');
+    execFileSync('git', ['add', '-A'], { cwd: seedClone, stdio: 'pipe' });
+    execFileSync('git', ['commit', '-m', 'chore: initial public commit'], {
+      cwd: seedClone,
+      stdio: 'pipe',
+    });
+    execFileSync('git', ['push', '-u', 'origin', 'main'], { cwd: seedClone, stdio: 'pipe' });
+    const initialSha = execFileSync('git', ['rev-parse', 'main'], {
+      cwd: bareRemote,
+      encoding: 'utf8',
+    }).trim();
+
+    // Fresh mirror dir (no pre-existing .git) must adopt remote tip and fast-forward push cleanly
+    syncPublicRepo({
+      outDir: mirrorDir,
+      remoteUrl: bareRemote,
+      branch: 'main',
+      initGit: true,
+      commit: true,
+      push: true,
+      force: false,
+    });
+
+    const commitCountAfterSync = Number(
+      execFileSync('git', ['rev-list', '--count', 'main'], {
+        cwd: bareRemote,
+        encoding: 'utf8',
+      }).trim()
+    );
+    expect(commitCountAfterSync).toBe(2);
+
+    const parentSha = execFileSync('git', ['rev-parse', 'main^'], {
+      cwd: bareRemote,
+      encoding: 'utf8',
+    }).trim();
+    expect(parentSha).toBe(initialSha);
+
+    const pushedFiles = execFileSync('git', ['ls-tree', '-r', '--name-only', 'main'], {
+      cwd: bareRemote,
+      encoding: 'utf8',
+    })
+      .trim()
+      .split('\n');
+    expect(pushedFiles).toContain('packages/compiler/package.json');
+    expect(pushedFiles).toContain('package-lock.json');
+    expect(pushedFiles).not.toContain('stale-public-only.txt');
+    expect(pushedFiles).not.toContain('.github/workflows/sync-public.yml');
+    expect(pushedFiles.some((f) => f.startsWith('src/') || f.startsWith('public/'))).toBe(false);
+
+    // Re-running sync with identical state should be an idempotent no-op
+    syncPublicRepo({
+      outDir: mirrorDir,
+      remoteUrl: bareRemote,
+      branch: 'main',
+      initGit: true,
+      commit: true,
+      push: true,
+      force: false,
+    });
+    const commitCountAfterNoop = Number(
+      execFileSync('git', ['rev-list', '--count', 'main'], {
+        cwd: bareRemote,
+        encoding: 'utf8',
+      }).trim()
+    );
+    expect(commitCountAfterNoop).toBe(2);
+
+    // Auth helper injects scoped HTTP extraheader + empty credential.helper and keeps 2-arg support
+    const capturedEnv = withGitAuthEnv(
+      'ghp_test_token_123456',
+      (env: NodeJS.ProcessEnv) => ({ ...env }),
+      'https://github.com/sea-fr/sea.git'
+    );
+    expect(capturedEnv.GIT_TERMINAL_PROMPT).toBe('0');
+    expect(capturedEnv.GIT_CONFIG_COUNT).toBe('3');
+    expect(capturedEnv.GIT_CONFIG_KEY_0).toBe('credential.helper');
+    expect(capturedEnv.GIT_CONFIG_VALUE_0).toBe('');
+    expect(capturedEnv.GIT_CONFIG_KEY_1).toBe('http.https://github.com/.extraheader');
+    expect(capturedEnv.GIT_CONFIG_VALUE_1).toBe('');
+    expect(capturedEnv.GIT_CONFIG_KEY_2).toBe('http.https://github.com/.extraheader');
+    expect(capturedEnv.GIT_CONFIG_VALUE_2).toMatch(/^AUTHORIZATION: basic /);
+
+    const compatEnv = withGitAuthEnv('ghp_compat_123', (env: NodeJS.ProcessEnv) => ({ ...env }));
+    expect(compatEnv.GIT_CONFIG_KEY_2).toBe('http.https://github.com/.extraheader');
+
+    const parsed = parseArgs(['--remote', bareRemote, '--branch', 'main', '--push', '--force']);
+    expect(parsed.force).toBe(true);
+    expect(parsed.push).toBe(true);
+    expect(parsed.branchExplicit).toBe(true);
+
+    // Auto-detects remote default branch (e.g. master) when branchExplicit is false
+    const masterBare = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-master-bare-'));
+    const masterSeed = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-master-seed-'));
+    const masterMirror = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-master-mirror-'));
+    tempDirs.push(masterBare, masterSeed, masterMirror);
+
+    execFileSync('git', ['init', '--bare', '-b', 'master'], { cwd: masterBare, stdio: 'pipe' });
+    execFileSync('git', ['clone', masterBare, masterSeed], { stdio: 'pipe' });
+    execFileSync('git', ['checkout', '-B', 'master'], { cwd: masterSeed, stdio: 'pipe' });
+    execFileSync('git', ['config', 'user.name', 'Seed'], { cwd: masterSeed, stdio: 'pipe' });
+    execFileSync('git', ['config', 'user.email', 'seed@sea-fr.dev'], { cwd: masterSeed, stdio: 'pipe' });
+    fs.writeFileSync(path.join(masterSeed, 'README.md'), 'master seed\n', 'utf8');
+    execFileSync('git', ['add', '-A'], { cwd: masterSeed, stdio: 'pipe' });
+    execFileSync('git', ['commit', '-m', 'init master'], { cwd: masterSeed, stdio: 'pipe' });
+    execFileSync('git', ['push', '-u', 'origin', 'master'], { cwd: masterSeed, stdio: 'pipe' });
+
+    const masterRes = syncPublicRepo({
+      outDir: masterMirror,
+      remoteUrl: masterBare,
+      branchExplicit: false,
+      initGit: true,
+      commit: true,
+      push: true,
+    });
+    expect(masterRes.branch).toBe('master');
+    expect(
+      Number(
+        execFileSync('git', ['rev-list', '--count', 'master'], {
+          cwd: masterBare,
+          encoding: 'utf8',
+        }).trim()
+      )
+    ).toBe(2);
+  });
+});
+
+
+

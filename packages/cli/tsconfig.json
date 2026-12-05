@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@sea/shared": ["../shared/src/index.ts"],
+      "@sea/compiler": ["../compiler/src/index.ts"],
+      "@sea/kit": ["../kit/src/index.ts"],
+      "@sea/router": ["../router/src/index.ts"],
+      "@sea/router/discovery": ["../router/src/discovery.ts"],
+      "@sea/vite-plugin": ["../vite-plugin/src/index.ts"],
+      "prettier-plugin-sea": ["../prettier-plugin/src/index.ts"]
+    }
+  },
+  "include": ["src", "tests"]
+}

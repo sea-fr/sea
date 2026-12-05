@@ -1,0 +1,65 @@
+{
+  "name": "@sea/cli",
+  "version": "0.1.0",
+  "description": "Command-line interface for Sea framework (dev, build, preview, check, format, lint, create).",
+  "license": "MIT",
+  "author": "Sea Framework Authors",
+  "homepage": "https://github.com/sea-fr/sea/tree/main/packages/cli#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sea-fr/sea.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/sea-fr/sea/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "seaPlatform": "node",
+  "keywords": ["sea", "cli", "vite", "compiler", "dev-server", "prettier", "lint"],
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "sea": "./dist/bin.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "dependencies": {
+    "@sea/compiler": "0.1.0",
+    "@sea/kit": "0.1.0",
+    "@sea/router": "0.1.0",
+    "@sea/shared": "0.1.0",
+    "@sea/vite-plugin": "0.1.0",
+    "prettier-plugin-sea": "0.1.0"
+  },
+  "peerDependencies": {
+    "prettier": "^3.0.0",
+    "typescript": ">=5.0.0",
+    "vite": "^6.0.0 || ^7.0.0 || ^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "prettier": {
+      "optional": true
+    },
+    "typescript": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
