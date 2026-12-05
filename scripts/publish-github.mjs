@@ -18,6 +18,8 @@ export const GITHUB_PACKAGES_SCOPE = '@sea-fr';
 export function parseGitHubArgs(argv) {
   let packages = false;
   let release = false;
+  let explicitNoPackages = false;
+  let explicitNoRelease = false;
   let sync = true;
   let push = true;
   let dryRun = false;
@@ -34,8 +36,14 @@ export function parseGitHubArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--packages') packages = true;
-    else if (arg === '--release') release = true;
-    else if (arg === '--no-sync') sync = false;
+    else if (arg === '--no-packages') {
+      packages = false;
+      explicitNoPackages = true;
+    } else if (arg === '--release') release = true;
+    else if (arg === '--no-release') {
+      release = false;
+      explicitNoRelease = true;
+    } else if (arg === '--no-sync') sync = false;
     else if (arg === '--no-push') push = false;
     else if (arg === '--dry-run') dryRun = true;
     else if (arg === '--skip-build') skipBuild = true;
@@ -56,7 +64,7 @@ export function parseGitHubArgs(argv) {
   }
 
   // Default to running both release & packages when neither flag is specified
-  if (!packages && !release) {
+  if (!packages && !release && !explicitNoPackages && !explicitNoRelease) {
     packages = true;
     release = true;
   }
@@ -105,18 +113,35 @@ function gitTagAndPush(targetRoot, tagName, remoteUrl, token, dryRun) {
     console.log(`[publish-github] [dry-run] Would create tag "${tagName}" and push to ${remoteUrl}`);
     return;
   }
-  withGitAuthEnv(token, (env) => {
-    execFileSync('git', ['tag', '-f', '-a', tagName, '-m', `Release ${tagName}`], {
-      cwd: targetRoot,
-      env,
-      stdio: 'inherit',
-    });
-    execFileSync('git', ['push', '-f', 'origin', tagName], {
-      cwd: targetRoot,
-      env,
-      stdio: 'inherit',
-    });
-  });
+  if (!fs.existsSync(path.join(targetRoot, '.git'))) {
+    console.log(
+      `[publish-github] Skipping local git tag push in ${targetRoot} (no .git directory); GitHub Release API will tag default branch.`
+    );
+    return;
+  }
+  withGitAuthEnv(
+    token,
+    (env) => {
+      const tagEnv = {
+        ...env,
+        GIT_AUTHOR_NAME: env.GIT_AUTHOR_NAME || 'Sea Maintainer',
+        GIT_AUTHOR_EMAIL: env.GIT_AUTHOR_EMAIL || 'maintainers@sea-fr.dev',
+        GIT_COMMITTER_NAME: env.GIT_COMMITTER_NAME || 'Sea Maintainer',
+        GIT_COMMITTER_EMAIL: env.GIT_COMMITTER_EMAIL || 'maintainers@sea-fr.dev',
+      };
+      execFileSync('git', ['tag', '-f', '-a', tagName, '-m', `Release ${tagName}`], {
+        cwd: targetRoot,
+        env: tagEnv,
+        stdio: 'inherit',
+      });
+      execFileSync('git', ['push', '-f', 'origin', tagName], {
+        cwd: targetRoot,
+        env: tagEnv,
+        stdio: 'inherit',
+      });
+    },
+    remoteUrl
+  );
 }
 
 async function createOrUpdateGitHubRelease({
@@ -243,6 +268,7 @@ export async function publishToGitHub(rawOpts = {}) {
     dryRun: false,
     skipBuild: false,
     prerelease: false,
+    versionPrerelease: undefined,
     fromChangeset: false,
     tag: '',
     branch: DEFAULT_BRANCH,
@@ -260,14 +286,31 @@ export async function publishToGitHub(rawOpts = {}) {
     });
   }
 
+  const prereleaseSuffix =
+    typeof opts.versionPrerelease === 'string'
+      ? opts.versionPrerelease.trim()
+      : typeof opts.prerelease === 'string'
+        ? opts.prerelease.trim()
+        : opts.prerelease
+          ? 'staging'
+          : '';
+  const isPrerelease = Boolean(opts.prerelease || prereleaseSuffix);
+
   const version = readWorkspaceVersion();
   const resolvedTag =
-    opts.tag || `v${version}${opts.prerelease ? '-staging' : ''}`;
-  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '';
+    opts.tag || `v${version}${prereleaseSuffix ? `-${prereleaseSuffix}` : isPrerelease ? '-staging' : ''}`;
+  const token = String(
+    opts.token ||
+      process.env.GITHUB_TOKEN ||
+      process.env.GH_PAT ||
+      process.env.GH_TOKEN ||
+      ''
+  ).trim();
+  const packagesToken = String(token || process.env.NODE_AUTH_TOKEN || '').trim();
 
   console.log(
     `[publish-github] Repo=${GITHUB_OWNER}/${GITHUB_REPO} | tag=${resolvedTag}` +
-      ` | release=${opts.release} | githubPackages=${opts.packages}` +
+      ` | sync=${opts.sync} | release=${opts.release} | githubPackages=${opts.packages}` +
       `${opts.dryRun ? ' | dry-run' : ''}`
   );
 
@@ -295,26 +338,27 @@ export async function publishToGitHub(rawOpts = {}) {
       provenance: false,
       tag: opts.npmTag,
       registry: '',
-      scope: '',
-      prerelease: '',
+      scope: opts.scope,
+      prerelease: prereleaseSuffix,
       outDir: opts.artifactsDir,
     });
 
     await buildVscodeExtension({
       outDir: opts.artifactsDir,
-      preRelease: opts.prerelease,
+      preRelease: isPrerelease,
       quiet: opts.dryRun,
     });
 
-    if (syncResult && opts.push) {
-      gitTagAndPush(syncResult.targetRoot, resolvedTag, DEFAULT_REMOTE_URL, token, opts.dryRun);
+    if (opts.push) {
+      const gitTagRoot = syncResult ? syncResult.targetRoot : repoRoot;
+      gitTagAndPush(gitTagRoot, resolvedTag, DEFAULT_REMOTE_URL, token, opts.dryRun);
     }
 
     releaseInfo = await createOrUpdateGitHubRelease({
       owner: GITHUB_OWNER,
       repo: GITHUB_REPO,
       tagName: resolvedTag,
-      prerelease: opts.prerelease,
+      prerelease: isPrerelease,
       artifactsDir: opts.artifactsDir,
       token,
       dryRun: opts.dryRun,
@@ -323,7 +367,7 @@ export async function publishToGitHub(rawOpts = {}) {
 
   let publishedPackages = null;
   if (opts.packages) {
-    if (!opts.dryRun && !token && !process.env.NODE_AUTH_TOKEN) {
+    if (!opts.dryRun && !packagesToken) {
       throw new Error(
         `Missing GITHUB_TOKEN (with write:packages) to publish ${opts.scope}/* to ${GITHUB_PACKAGES_REGISTRY}. Pass --dry-run to preview.`
       );
@@ -338,9 +382,9 @@ export async function publishToGitHub(rawOpts = {}) {
       tag: opts.npmTag,
       registry: GITHUB_PACKAGES_REGISTRY,
       scope: opts.scope,
-      prerelease: opts.prerelease ? 'staging' : '',
+      prerelease: prereleaseSuffix,
       outDir: opts.artifactsDir,
-      token: token || process.env.NODE_AUTH_TOKEN || '',
+      token: packagesToken,
     });
   }
 

@@ -91,7 +91,26 @@ NPM_TOKEN=<token> GITHUB_TOKEN=<token> npm run changeset:publish
 
 ---
 
-## 5. Direct Publishing to npm (`@sea-fr/*`) & GitHub Packages
+## 5. Publishing `@sea-fr/*` to npm & GitHub from Public Repo (`sea-fr/sea`)
+
+Run directly from a clone of `https://github.com/sea-fr/sea` (or via `.github/workflows/publish.yml`):
+
+```bash
+# Preview dual publish (@sea-fr/* -> npm + GitHub Packages + GitHub Release) without uploading
+npm run publish:public:dry-run
+
+# Staging publish to npm (tag: staging) + GitHub Packages + GitHub Pre-release
+NPM_TOKEN=<npm_token> GITHUB_TOKEN=<gh_token> npm run publish:public:staging
+
+# Production publish to npm (tag: latest) + GitHub Packages + GitHub Release
+NPM_TOKEN=<npm_token> GITHUB_TOKEN=<gh_token> npm run publish:public:prod
+
+# Target only one registry when needed
+NPM_TOKEN=<npm_token> node scripts/publish-public.mjs --prod --npm-only
+GITHUB_TOKEN=<gh_token> node scripts/publish-public.mjs --prod --github-only
+```
+
+Or run individual registry scripts separately:
 
 ```bash
 # Staging npm preview / publish (@sea-fr/*, dist-tag: staging)

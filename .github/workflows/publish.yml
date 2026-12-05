@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: 'Release target (all-staging, staging-npm, github-packages, production-npm, vscode-marketplace, open-vsx, vscode-all, all)'
+        description: 'Release target (all-staging, staging-npm, github-packages, production-npm, npm-github, vscode-marketplace, open-vsx, vscode-all, all)'
         required: true
         type: choice
         default: 'all-staging'
@@ -16,6 +16,7 @@ on:
           - staging-npm
           - github-packages
           - production-npm
+          - npm-github
           - vscode-marketplace
           - open-vsx
           - vscode-all
@@ -120,7 +121,7 @@ jobs:
 
       - name: Publish @sea-fr/* to GitHub Packages
         if: |
-          (github.event_name == 'workflow_dispatch' && (inputs.target == 'github-packages' || inputs.target == 'all-staging' || inputs.target == 'all')) ||
+          (github.event_name == 'workflow_dispatch' && (inputs.target == 'github-packages' || inputs.target == 'npm-github' || inputs.target == 'all-staging' || inputs.target == 'all')) ||
           startsWith(github.ref, 'refs/tags/v')
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -134,7 +135,7 @@ jobs:
 
       - name: Publish @sea-fr/* to Production npmjs.org
         if: |
-          (github.event_name == 'workflow_dispatch' && (inputs.target == 'production-npm' || inputs.target == 'all')) ||
+          (github.event_name == 'workflow_dispatch' && (inputs.target == 'production-npm' || inputs.target == 'npm-github' || inputs.target == 'all')) ||
           (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-staging') && !contains(github.ref, '-rc') && !contains(github.ref, '-next'))
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

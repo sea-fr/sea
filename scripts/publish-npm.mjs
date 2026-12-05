@@ -119,7 +119,7 @@ export function publishToNpm(rawOpts = {}) {
     });
   }
 
-  const token = process.env.NPM_TOKEN || process.env.NODE_AUTH_TOKEN || '';
+  const token = String(process.env.NPM_TOKEN || process.env.NODE_AUTH_TOKEN || '').trim();
 
   console.log(
     `[publish-npm] Target mode=${opts.mode} | scope=${opts.scope || '@sea'} | registry=${opts.registry} | tag=${opts.tag}` +

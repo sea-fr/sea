@@ -28,6 +28,10 @@ import {
 import { parseGitHubArgs } from '../scripts/publish-github.mjs';
 import { DEFAULT_NPM_SCOPE, parseNpmArgs } from '../scripts/publish-npm.mjs';
 import {
+  parsePublicPublishArgs,
+  publishFromPublicRepo,
+} from '../scripts/publish-public.mjs';
+import {
   parseVscodePublishArgs,
   publishVscodeExtension,
 } from '../scripts/publish-vscode.mjs';
@@ -104,6 +108,7 @@ describe('Public Repository Sync & Release Publishing', () => {
       '.github/PULL_REQUEST_TEMPLATE.md',
       'scripts/publish-npm.mjs',
       'scripts/publish-github.mjs',
+      'scripts/publish-public.mjs',
       'scripts/sync-from-public-pr.mjs',
       'scripts/review-public-pr.mjs',
       'scripts/changeset.mjs',
@@ -145,6 +150,10 @@ describe('Public Repository Sync & Release Publishing', () => {
     expect(syncedPkg.name).toBe('sea-framework');
     expect(syncedPkg.scripts['publish:npm:staging']).toBeDefined();
     expect(syncedPkg.scripts['publish:github']).toBeDefined();
+    expect(syncedPkg.scripts['publish:public']).toBeDefined();
+    expect(syncedPkg.scripts['publish:public:dry-run']).toBeDefined();
+    expect(syncedPkg.scripts['publish:public:staging']).toBeDefined();
+    expect(syncedPkg.scripts['publish:public:prod']).toBeDefined();
     expect(syncedPkg.scripts['sync:reverse']).toBeDefined();
     expect(syncedPkg.scripts['pr:review']).toBeDefined();
     expect(syncedPkg.scripts['changeset:version']).toBeDefined();
@@ -952,7 +961,115 @@ describe('Public Repository Sync & Release Publishing', () => {
       )
     ).toBe(2);
   });
+
+  it('orchestrates dual npm (@sea-fr) and GitHub Packages/Release publishing from public repo', async () => {
+    const defOpts = parsePublicPublishArgs([]);
+    expect(defOpts.mode).toBe('staging');
+    expect(defOpts.npm).toBe(true);
+    expect(defOpts.github).toBe(true);
+    expect(defOpts.packages).toBe(true);
+    expect(defOpts.release).toBe(true);
+    expect(defOpts.scope).toBe('@sea-fr');
+    expect(defOpts.tag).toBe('staging');
+
+    const prodOpts = parsePublicPublishArgs(['--prod', '--no-release']);
+    expect(prodOpts.mode).toBe('prod');
+    expect(prodOpts.isStaging).toBe(false);
+    expect(prodOpts.tag).toBe('latest');
+    expect(prodOpts.npm).toBe(true);
+    expect(prodOpts.github).toBe(true);
+    expect(prodOpts.release).toBe(false);
+
+    const npmOnly = parsePublicPublishArgs(['--prod', '--npm-only', '--provenance']);
+    expect(npmOnly.npm).toBe(true);
+    expect(npmOnly.github).toBe(false);
+    expect(npmOnly.provenance).toBe(true);
+
+    const ghOnly = parsePublicPublishArgs(['--github-only', '--git-tag', 'v0.1.0-rc.1']);
+    expect(ghOnly.npm).toBe(false);
+    expect(ghOnly.github).toBe(true);
+    expect(ghOnly.gitTag).toBe('v0.1.0-rc.1');
+
+    expect(() => parsePublicPublishArgs(['--prod', '--tag', 'staging'])).toThrow(/Refusing --prod/);
+
+    // Dry-run dual publish across all 16 @sea-fr/* packages without touching workspace files
+    const artifactsOut = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-pub-public-'));
+    tempDirs.push(artifactsOut);
+
+    const dryResult = await publishFromPublicRepo({
+      mode: 'prod',
+      isStaging: false,
+      npm: true,
+      github: true,
+      packages: true,
+      release: true,
+      dryRun: true,
+      skipBuild: true,
+      tag: 'latest',
+      scope: '@sea-fr',
+      outDir: artifactsOut,
+    });
+
+    expect(dryResult.repo).toBe('sea-fr/sea');
+    expect(dryResult.scope).toBe('@sea-fr');
+    expect(dryResult.npmResults).toHaveLength(16);
+    expect(dryResult.npmResults![0].name).toMatch(/^@sea-fr\//);
+    expect(dryResult.githubResult?.syncResult).toBeNull();
+    expect(dryResult.githubResult?.publishedPackages).toHaveLength(16);
+    expect(dryResult.githubResult?.publishedPackages![0].name).toMatch(/^@sea-fr\//);
+    expect(dryResult.githubResult?.releaseInfo?.assets).toContain('SHA256SUMS.txt');
+    expect(dryResult.githubResult?.releaseInfo?.assets).toContain('release-manifest.json');
+    expect(
+      dryResult.githubResult?.releaseInfo?.assets.some(
+        (name: string) => name.startsWith('sea-fr-') && name.endsWith('.tgz')
+      )
+    ).toBe(true);
+
+    // Live mode fails fast when required credentials are absent
+    const prevNpm = process.env.NPM_TOKEN;
+    const prevNodeAuth = process.env.NODE_AUTH_TOKEN;
+    const prevGh = process.env.GITHUB_TOKEN;
+    const prevGhPat = process.env.GH_PAT;
+    delete process.env.NPM_TOKEN;
+    delete process.env.NODE_AUTH_TOKEN;
+    delete process.env.GITHUB_TOKEN;
+    delete process.env.GH_PAT;
+
+    try {
+      await expect(
+        publishFromPublicRepo({
+          mode: 'prod',
+          isStaging: false,
+          npm: true,
+          github: false,
+          dryRun: false,
+          skipBuild: true,
+          tag: 'latest',
+        })
+      ).rejects.toThrow(/NPM_TOKEN/);
+
+      await expect(
+        publishFromPublicRepo({
+          mode: 'prod',
+          isStaging: false,
+          npm: false,
+          github: true,
+          packages: true,
+          release: true,
+          dryRun: false,
+          skipBuild: true,
+          tag: 'latest',
+        })
+      ).rejects.toThrow(/GITHUB_TOKEN/);
+    } finally {
+      if (prevNpm !== undefined) process.env.NPM_TOKEN = prevNpm;
+      if (prevNodeAuth !== undefined) process.env.NODE_AUTH_TOKEN = prevNodeAuth;
+      if (prevGh !== undefined) process.env.GITHUB_TOKEN = prevGh;
+      if (prevGhPat !== undefined) process.env.GH_PAT = prevGhPat;
+    }
+  }, 120_000);
 });
+
 
 
 

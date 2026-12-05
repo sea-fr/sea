@@ -462,20 +462,23 @@ export function runPreparePublish(opts) {
 
     if (opts.publish) {
       const targetRegistry = opts.registry || 'https://registry.npmjs.org';
-      const token =
+      const token = String(
         opts.token ??
-        (targetRegistry.includes('npm.pkg.github.com')
-          ? process.env.GITHUB_TOKEN || process.env.NODE_AUTH_TOKEN || process.env.NPM_TOKEN || ''
-          : process.env.NPM_TOKEN || process.env.NODE_AUTH_TOKEN || '');
+          (targetRegistry.includes('npm.pkg.github.com')
+            ? process.env.GITHUB_TOKEN || process.env.GH_PAT || process.env.NODE_AUTH_TOKEN || process.env.NPM_TOKEN || ''
+            : process.env.NPM_TOKEN || process.env.NODE_AUTH_TOKEN || '')
+      ).trim();
 
       console.log(
         `[prepare-publish] Publishing ${packages.size} package(s) -> ${targetRegistry} (tag="${opts.tag}"${opts.dryRun ? ', dry-run' : ''})...`
       );
 
       withTempNpmrc({ registry: targetRegistry, token }, (env) => {
+        const isOfficialNpmRegistry =
+          !opts.registry || opts.registry.replace(/\/+$/, '') === 'https://registry.npmjs.org';
         for (const entry of packages.values()) {
           const args = ['publish', '--access', 'public', '--tag', opts.tag];
-          if (opts.provenance && !opts.registry) args.push('--provenance');
+          if (opts.provenance && isOfficialNpmRegistry) args.push('--provenance');
           if (opts.registry) args.push('--registry', opts.registry);
           if (opts.dryRun) args.push('--dry-run');
 
