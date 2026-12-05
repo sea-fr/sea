@@ -2,7 +2,7 @@
 
 **Compiler-first, fine-grained reactive TypeScript UI & fullstack framework — built without a Virtual DOM.**
 
-🌐 **Official Website & Docs:** [https://sea.pages.dev](https://sea.pages.dev)  
+🌐 **Official Website & Docs:** [https://sea.web.id](https://sea.web.id)  
 📦 **GitHub Repository:** [https://github.com/sea-fr/sea](https://github.com/sea-fr/sea)
 
 Sea compiles `.sea` Single-File Components (`<script>`, `<template>`, `<style>`) into direct DOM mutations paired with a glitch-free pull-push signal graph, scoped CSS, streaming SSR, file-based hybrid routing, and edge-ready fullstack adapters.
