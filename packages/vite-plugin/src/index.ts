@@ -16,7 +16,7 @@ import type {
   UserConfig,
   ViteDevServer,
 } from 'vite';
-import { attachDevSsrMiddleware } from './dev-ssr';
+import { attachDevSsrMiddleware } from './dev-ssr.ts';
 import {
   RESOLVED_ENV_DYNAMIC_PRIVATE,
   RESOLVED_ENV_DYNAMIC_PUBLIC,
@@ -33,19 +33,19 @@ import {
   resolveVirtualEnvId,
   writeEnvTypesIfChanged,
   type EnvModuleOptions,
-} from './env';
+} from './env.ts';
 import {
   RESOLVED_VIRTUAL_SERVER_MANIFEST_ID,
   VIRTUAL_SERVER_MANIFEST_ID,
   createClientBoundaryError,
   isServerOnlySpecifier,
-} from './guard';
+} from './guard.ts';
 import {
   extractOptimizedImageMetadata,
   generateOptimizedImageModule,
   isImageAssetQuery,
   type OptimizedImageMetadata,
-} from './assets';
+} from './assets.ts';
 
 export {
   RESOLVED_ENV_DYNAMIC_PRIVATE,

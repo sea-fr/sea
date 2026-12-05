@@ -3,7 +3,7 @@ import {
   VIRTUAL_ENV_STATIC_PRIVATE,
   RESOLVED_ENV_DYNAMIC_PRIVATE,
   RESOLVED_ENV_STATIC_PRIVATE,
-} from './env';
+} from './env.ts';
 
 export const VIRTUAL_SERVER_MANIFEST_ID = 'virtual:sea-server-manifest';
 export const RESOLVED_VIRTUAL_SERVER_MANIFEST_ID = '\0virtual:sea-server-manifest';

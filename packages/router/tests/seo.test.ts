@@ -20,7 +20,7 @@ describe('Built-in Sea SEO Module', () => {
       title: 'Getting Started',
       titleTemplate: '%s | Sea Framework',
       description: 'Learn how to build lightweight apps with Sea.',
-      canonical: 'https://sea-framework.dev/docs/start',
+      canonical: 'https://sea.web.id/docs/start',
       keywords: ['sea', 'framework', 'reactive', 'signals'],
       author: 'Sea Core Team',
       robots: 'index, follow',
@@ -29,7 +29,7 @@ describe('Built-in Sea SEO Module', () => {
         title: 'Getting Started with Sea',
         description: 'Ultra-fast signals and single-file components.',
         type: 'article',
-        image: 'https://sea-framework.dev/og-image.png',
+        image: 'https://sea.web.id/og-image.png',
         imageAlt: 'Sea Architecture Graphic',
         siteName: 'Sea Framework',
         locale: 'en_US',
@@ -40,8 +40,8 @@ describe('Built-in Sea SEO Module', () => {
         creator: '@budhijoko',
       },
       alternates: [
-        { hrefLang: 'en', href: 'https://sea-framework.dev/docs/start' },
-        { hrefLang: 'id', href: 'https://sea-framework.dev/id/docs/start' },
+        { hrefLang: 'en', href: 'https://sea.web.id/docs/start' },
+        { hrefLang: 'id', href: 'https://sea.web.id/id/docs/start' },
       ],
       jsonLd: {
         '@context': 'https://schema.org',
@@ -58,12 +58,12 @@ describe('Built-in Sea SEO Module', () => {
     expect(html).toContain('<meta name="author" content="Sea Core Team" />');
     expect(html).toContain('<meta name="robots" content="index, follow" />');
     expect(html).toContain('<meta name="theme-color" content="#071426" />');
-    expect(html).toContain('<link rel="canonical" href="https://sea-framework.dev/docs/start" />');
-    expect(html).toContain('<link rel="alternate" hreflang="en" href="https://sea-framework.dev/docs/start" />');
-    expect(html).toContain('<link rel="alternate" hreflang="id" href="https://sea-framework.dev/id/docs/start" />');
+    expect(html).toContain('<link rel="canonical" href="https://sea.web.id/docs/start" />');
+    expect(html).toContain('<link rel="alternate" hreflang="en" href="https://sea.web.id/docs/start" />');
+    expect(html).toContain('<link rel="alternate" hreflang="id" href="https://sea.web.id/id/docs/start" />');
     expect(html).toContain('<meta property="og:title" content="Getting Started with Sea" />');
     expect(html).toContain('<meta property="og:type" content="article" />');
-    expect(html).toContain('<meta property="og:image" content="https://sea-framework.dev/og-image.png" />');
+    expect(html).toContain('<meta property="og:image" content="https://sea.web.id/og-image.png" />');
     expect(html).toContain('<meta name="twitter:card" content="summary_large_image" />');
     expect(html).toContain('<meta name="twitter:site" content="@sea_framework" />');
     expect(html).toContain('<script type="application/ld+json">');
@@ -119,7 +119,7 @@ describe('Built-in Sea SEO Module', () => {
       {
         title: pageTitle.get(),
         description: pageDesc.get(),
-        canonical: 'https://sea-framework.dev/',
+        canonical: 'https://sea.web.id/',
       },
       mockDoc
     );
@@ -128,7 +128,7 @@ describe('Built-in Sea SEO Module', () => {
     const descMeta = mockDoc.head.querySelector('meta[name="description"]') as any;
     expect(descMeta?.content).toBe('Initial Description');
     const canonicalLink = mockDoc.head.querySelector('link[rel="canonical"]') as any;
-    expect(canonicalLink?.href).toBe('https://sea-framework.dev/');
+    expect(canonicalLink?.href).toBe('https://sea.web.id/');
 
     // Update
     pageTitle.set('Dashboard');
@@ -137,13 +137,13 @@ describe('Built-in Sea SEO Module', () => {
       {
         title: pageTitle.get(),
         description: pageDesc.get(),
-        canonical: 'https://sea-framework.dev/dashboard',
+        canonical: 'https://sea.web.id/dashboard',
       },
       mockDoc
     );
 
     expect(mockDoc.title).toBe('Dashboard');
     expect(descMeta?.content).toBe('Updated Analytics');
-    expect(canonicalLink?.href).toBe('https://sea-framework.dev/dashboard');
+    expect(canonicalLink?.href).toBe('https://sea.web.id/dashboard');
   });
 });

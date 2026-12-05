@@ -1,5 +1,5 @@
 import type { ViteDevServer } from 'vite';
-import { VIRTUAL_SERVER_MANIFEST_ID } from './guard';
+import { VIRTUAL_SERVER_MANIFEST_ID } from './guard.ts';
 
 export interface DevSsrMiddlewareOptions {
   readonly fullstack?: boolean | 'auto';
