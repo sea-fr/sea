@@ -147,7 +147,7 @@ VSCE_PAT=<token> OVSX_PAT=<token> npm run publish:vscode
 
 Never commit credentials to git. Configure these repository/organization secrets:
 
-- `NPM_TOKEN` — npm Automation token with publish access to `@sea-fr`
+- `NPM_TOKEN` — Optional when **npm Trusted Publishing (OIDC)** is configured on npmjs.org for `sea-fr/sea` (`.github/workflows/publish.yml`). Otherwise use a **Granular Access Token** with **Read and write** permission on `@sea-fr` (and `create-sea`) **and "Bypass two-factor authentication (2FA)" enabled** (without Bypass 2FA or OIDC, CI publishes will fail with `EOTP`; for manual dispatches you can also pass `npm_otp`).
 - `GH_PAT` (or `PUBLIC_REPO_TOKEN`) — Fine-grained PAT (Resource owner `sea-fr`) with `Contents: Read and write` + `Workflows: Read and write` on `sea-fr/sea` (or Classic PAT with `repo` + `workflow`), required by `.github/workflows/sync-public.yml`
 - `PUBLIC_REPO_URL` — Optional HTTPS clone URL override for the public target repo (defaults to `https://github.com/sea-fr/sea.git`)
 - `GITHUB_TOKEN` — Built-in GitHub Actions token (or PAT with `repo` + `write:packages` locally)

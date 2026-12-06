@@ -40,6 +40,7 @@ export function parseArgs(argv) {
   let prerelease = '';
   let outDir = '.release-artifacts';
   let createSeaAlias;
+  let otp = process.env.NPM_OTP || process.env.npm_config_otp || '';
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -62,6 +63,8 @@ export function parseArgs(argv) {
       prerelease = arg.slice('--prerelease='.length);
     } else if (arg === '--out-dir' && argv[i + 1]) outDir = argv[++i];
     else if (arg.startsWith('--out-dir=')) outDir = arg.slice('--out-dir='.length);
+    else if (arg === '--otp' && argv[i + 1]) otp = argv[++i];
+    else if (arg.startsWith('--otp=')) otp = arg.slice('--otp='.length);
   }
 
   return {
@@ -76,6 +79,7 @@ export function parseArgs(argv) {
     prerelease,
     outDir,
     createSeaAlias,
+    otp: otp.trim(),
   };
 }
 
@@ -377,19 +381,25 @@ export function stagePackages(packages, options = {}) {
 }
 
 export function withTempNpmrc({ registry, token }, fn) {
-  if (!token) {
+  const resolvedRegistry = registry || 'https://registry.npmjs.org';
+  const useOidcSession =
+    !token &&
+    Boolean(process.env.ACTIONS_ID_TOKEN_REQUEST_URL) &&
+    resolvedRegistry.replace(/\/+$/, '') === 'https://registry.npmjs.org';
+
+  if (!token && !useOidcSession) {
     return fn(process.env);
   }
-  const resolvedRegistry = registry || 'https://registry.npmjs.org';
+
   const parsed = new URL(resolvedRegistry);
   const hostAndPath = `${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`;
   const npmrcDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-npmrc-'));
   const npmrcPath = path.join(npmrcDir, '.npmrc');
-  const lines = [
-    `registry=${resolvedRegistry}`,
-    `//${hostAndPath}/:_authToken=${token}`,
-    '',
-  ];
+  const lines = [`registry=${resolvedRegistry}`];
+  if (token) {
+    lines.push(`//${hostAndPath}/:_authToken=${token}`);
+  }
+  lines.push('');
   fs.writeFileSync(npmrcPath, lines.join('\n'), { mode: 0o600 });
 
   const env = {
@@ -397,6 +407,10 @@ export function withTempNpmrc({ registry, token }, fn) {
     NPM_CONFIG_USERCONFIG: npmrcPath,
     npm_config_userconfig: npmrcPath,
   };
+  if (useOidcSession) {
+    delete env.NODE_AUTH_TOKEN;
+    delete env.NPM_TOKEN;
+  }
 
   try {
     return fn(env);
@@ -525,8 +539,15 @@ export function runPreparePublish(opts) {
             : process.env.NPM_TOKEN || process.env.NODE_AUTH_TOKEN || '')
       ).trim();
 
+      const otpCode = String(opts.otp || process.env.NPM_OTP || '').trim();
+      const authMode = token
+        ? 'token'
+        : process.env.ACTIONS_ID_TOKEN_REQUEST_URL && targetRegistry.replace(/\/+$/, '') === 'https://registry.npmjs.org'
+          ? 'oidc-trusted-publisher'
+          : 'npmrc-session';
+
       console.log(
-        `[prepare-publish] Publishing ${packages.size} package(s) -> ${targetRegistry} (tag="${opts.tag}"${opts.dryRun ? ', dry-run' : ''})...`
+        `[prepare-publish] Publishing ${packages.size} package(s) -> ${targetRegistry} (tag="${opts.tag}", auth=${authMode}${otpCode ? ', otp=provided' : ''}${opts.dryRun ? ', dry-run' : ''})...`
       );
 
       withTempNpmrc({ registry: targetRegistry, token }, (env) => {
@@ -536,6 +557,7 @@ export function runPreparePublish(opts) {
           const args = ['publish', '--access', 'public', '--tag', opts.tag];
           if (opts.provenance && isOfficialNpmRegistry) args.push('--provenance');
           if (opts.registry) args.push('--registry', opts.registry);
+          if (otpCode && isOfficialNpmRegistry) args.push('--otp', otpCode);
           if (opts.dryRun) args.push('--dry-run');
 
           console.log(`  ${opts.dryRun ? '[dry-run] ' : ''}Publishing ${entry.pkgJson.name}@${entry.pkgJson.version}...`);
@@ -552,6 +574,14 @@ export function runPreparePublish(opts) {
                   `Scoped "${transformPackageName('@sea/create', normalizedScope || '@sea-fr')}" remains available via \`npm create ${normalizedScope || '@sea-fr'}@latest\`.`
               );
               continue;
+            }
+            if (isOfficialNpmRegistry && !otpCode && token) {
+              console.error(
+                '\n[prepare-publish] Hint: If npm returned EOTP (2FA required):\n' +
+                  '  1. On npmjs.org -> Access Tokens, create a Granular Access Token with "Read and write" AND check "Bypass two-factor authentication (2FA)" for NPM_TOKEN, OR\n' +
+                  '  2. Configure npm Trusted Publishing (OIDC) on npmjs.org for repo sea-fr/sea (workflow publish.yml) and remove NPM_TOKEN, OR\n' +
+                  '  3. Pass a 6-digit authenticator code via --otp=<code> (or workflow input npm_otp).\n'
+              );
             }
             throw err;
           }

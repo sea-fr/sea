@@ -52,6 +52,11 @@ on:
         required: false
         type: string
         default: ''
+      npm_otp:
+        description: 'Optional 6-digit npm 2FA OTP code (only needed if NPM_TOKEN lacks Bypass 2FA and OIDC Trusted Publishing is not configured)'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -157,12 +162,21 @@ jobs:
           path: .release-artifacts/*
           retention-days: 30
 
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        if: |
+          inputs.dry_run != true && (
+            (github.event_name == 'workflow_dispatch' && (inputs.target == 'staging-npm' || inputs.target == 'all-staging' || inputs.target == 'production-npm' || inputs.target == 'npm-github' || inputs.target == 'all')) ||
+            startsWith(github.ref, 'refs/tags/v')
+          )
+        run: npm install -g "npm@^11.5.1"
+
       - name: Publish @sea-fr/* to Staging npm
         if: |
           (github.event_name == 'workflow_dispatch' && (inputs.target == 'staging-npm' || inputs.target == 'all-staging')) ||
           (startsWith(github.ref, 'refs/tags/v') && (contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next')))
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_OTP: ${{ inputs.npm_otp }}
           NPM_STAGING_REGISTRY: ${{ inputs.staging_registry }}
           INPUT_NPM_TAG: ${{ inputs.npm_tag }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
@@ -195,6 +209,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_OTP: ${{ inputs.npm_otp }}
           INPUT_NPM_TAG: ${{ inputs.npm_tag }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |

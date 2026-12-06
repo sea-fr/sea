@@ -22,8 +22,10 @@ import {
   collectWorkspacePackages,
   formatPrereleaseVersion,
   PACKAGE_ORDER,
+  parseArgs as parsePrepareArgs,
   stagePackages,
   transformPackageName,
+  withTempNpmrc,
 } from '../scripts/prepare-publish.mjs';
 import {
   extractChangelogNotes,
@@ -1151,6 +1153,36 @@ describe('Public Repository Sync & Release Publishing', () => {
     const workflowYaml = fs.readFileSync(path.resolve('.github/workflows/publish.yml'), 'utf8');
     expect(workflowYaml).toContain('github-release');
     expect(workflowYaml).toContain('release_tag');
+    expect(workflowYaml).toContain('npm_otp');
+    expect(workflowYaml).toContain('npm@^11.5.1');
     expect(workflowYaml).toContain('body_path: .release-artifacts/RELEASE_NOTES.md');
+
+    const npmWithOtp = parseNpmArgs(['--prod', '--otp', '123456']);
+    expect(npmWithOtp.otp).toBe('123456');
+
+    const prepWithOtp = parsePrepareArgs(['--publish', '--otp=654321']);
+    expect(prepWithOtp.otp).toBe('654321');
+
+    const prevOidcUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+    const prevNodeAuth = process.env.NODE_AUTH_TOKEN;
+    process.env.ACTIONS_ID_TOKEN_REQUEST_URL = 'https://token.actions.githubusercontent.com/test';
+    process.env.NODE_AUTH_TOKEN = '';
+    try {
+      const oidcNpmrc = withTempNpmrc(
+        { registry: 'https://registry.npmjs.org', token: '' },
+        (env: NodeJS.ProcessEnv) => ({
+          content: fs.readFileSync(env.NPM_CONFIG_USERCONFIG!, 'utf8'),
+          nodeAuthToken: env.NODE_AUTH_TOKEN,
+        })
+      );
+      expect(oidcNpmrc.content).toContain('registry=https://registry.npmjs.org');
+      expect(oidcNpmrc.content).not.toContain('_authToken=');
+      expect(oidcNpmrc.nodeAuthToken).toBeUndefined();
+    } finally {
+      if (prevOidcUrl === undefined) delete process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+      else process.env.ACTIONS_ID_TOKEN_REQUEST_URL = prevOidcUrl;
+      if (prevNodeAuth === undefined) delete process.env.NODE_AUTH_TOKEN;
+      else process.env.NODE_AUTH_TOKEN = prevNodeAuth;
+    }
   });
 });

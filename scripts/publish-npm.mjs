@@ -28,6 +28,7 @@ export function parseNpmArgs(argv) {
   let skipBuild = false;
   let provenance = false;
   let fromChangeset = false;
+  let otp = process.env.NPM_OTP || process.env.npm_config_otp || '';
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -43,6 +44,8 @@ export function parseNpmArgs(argv) {
     else if (arg.startsWith('--registry=')) registry = arg.slice('--registry='.length);
     else if (arg === '--scope' && argv[i + 1]) scope = argv[++i];
     else if (arg.startsWith('--scope=')) scope = arg.slice('--scope='.length);
+    else if (arg === '--otp' && argv[i + 1]) otp = argv[++i];
+    else if (arg.startsWith('--otp=')) otp = arg.slice('--otp='.length);
     else if (arg === '--prerelease') {
       const next = argv[i + 1];
       if (next && !next.startsWith('-')) {
@@ -78,11 +81,19 @@ export function parseNpmArgs(argv) {
     skipBuild,
     fromChangeset,
     provenance: provenance || (!isStaging && process.env.GITHUB_ACTIONS === 'true'),
+    otp: otp.trim(),
   };
 }
 
 function hasNpmSession(registry, token) {
   if (token) return true;
+  if (
+    process.env.GITHUB_ACTIONS === 'true' &&
+    process.env.ACTIONS_ID_TOKEN_REQUEST_URL &&
+    registry.replace(/\/+$/, '') === 'https://registry.npmjs.org'
+  ) {
+    return true;
+  }
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   try {
     withTempNpmrc({ registry, token: '' }, (env) => {
@@ -109,6 +120,7 @@ export function publishToNpm(rawOpts = {}) {
     skipBuild: false,
     fromChangeset: false,
     provenance: false,
+    otp: process.env.NPM_OTP || process.env.npm_config_otp || '',
     ...rawOpts,
   };
 
@@ -128,7 +140,7 @@ export function publishToNpm(rawOpts = {}) {
 
   if (!opts.dryRun && !hasNpmSession(opts.registry, token)) {
     throw new Error(
-      `Missing npm credentials for ${opts.registry}. Set NPM_TOKEN (or NODE_AUTH_TOKEN), run \`npm login --registry=${opts.registry}\`, or pass --dry-run.`
+      `Missing npm credentials for ${opts.registry}. Configure npm Trusted Publishing (OIDC), set NPM_TOKEN (with Bypass 2FA), pass --otp=<code>, or pass --dry-run.`
     );
   }
 
@@ -144,6 +156,7 @@ export function publishToNpm(rawOpts = {}) {
     prerelease: opts.prerelease,
     outDir: '.release-artifacts',
     token,
+    otp: opts.otp,
   });
 }
 
