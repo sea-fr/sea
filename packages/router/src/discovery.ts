@@ -149,6 +149,12 @@ function isInApiDirectory(relDir: string): boolean {
  * paired `.server.ts` files, API endpoints, layouts, error boundaries, and 404 handlers
  * into deterministic discovered routes.
  */
+const discoveryCache = new Map<string, { mtimeHash: string; result: DiscoveredRoutes }>();
+
+export function clearDiscoveryCache(): void {
+  discoveryCache.clear();
+}
+
 export function discoverRoutes(options: DiscoveryOptions = {}): DiscoveredRoutes {
   const root = options.root ? path.resolve(options.root) : process.cwd();
   const pagesDir = options.pagesDir
@@ -158,12 +164,21 @@ export function discoverRoutes(options: DiscoveryOptions = {}): DiscoveredRoutes
   const extensions = options.extensions ?? DEFAULT_EXTENSIONS;
 
   let allFiles: Array<{ fullPath: string; relPath: string }> = [];
+  let mtimeKeyParts: string[] = [];
 
   if (options.files) {
-    allFiles = options.files.map((f) => ({
-      fullPath: path.isAbsolute(f) ? f : path.join(pagesDir, f),
-      relPath: (path.isAbsolute(f) ? path.relative(pagesDir, f) : f).replace(/\\/g, '/'),
-    }));
+    allFiles = options.files.map((f) => {
+      const fullPath = path.isAbsolute(f) ? f : path.join(pagesDir, f);
+      let mtime = 0;
+      try {
+        mtime = fs.statSync(fullPath).mtimeMs;
+      } catch {}
+      mtimeKeyParts.push(`${fullPath}:${mtime}`);
+      return {
+        fullPath,
+        relPath: (path.isAbsolute(f) ? path.relative(pagesDir, f) : f).replace(/\\/g, '/'),
+      };
+    });
   } else if (fs.existsSync(pagesDir)) {
     function walk(dir: string): void {
       const entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -175,6 +190,11 @@ export function discoverRoutes(options: DiscoveryOptions = {}): DiscoveredRoutes
         } else if (entry.isFile()) {
           const ext = path.extname(entry.name);
           if (extensions.includes(ext)) {
+            let mtime = 0;
+            try {
+              mtime = fs.statSync(full).mtimeMs;
+            } catch {}
+            mtimeKeyParts.push(`${full}:${mtime}`);
             const rel = path.relative(pagesDir, full).replace(/\\/g, '/');
             allFiles.push({ fullPath: full, relPath: rel });
           }
@@ -186,6 +206,13 @@ export function discoverRoutes(options: DiscoveryOptions = {}): DiscoveredRoutes
 
   // Sort deterministically so conflict reporting is OS-independent
   allFiles.sort((a, b) => a.relPath.localeCompare(b.relPath));
+  mtimeKeyParts.sort();
+  const extKey = extensions.slice().sort().join('|');
+  const cacheKey = `${pagesDir}|${base}|${extKey}|${mtimeKeyParts.join(',')}`;
+  const cached = discoveryCache.get(cacheKey);
+  if (cached) {
+    return cached.result;
+  }
 
   // Build directory tree
   const rootDirNode = createDirectoryNode(pagesDir, '', '');
@@ -477,7 +504,7 @@ export function discoverRoutes(options: DiscoveryOptions = {}): DiscoveredRoutes
     )
   );
 
-  return {
+  const result: DiscoveredRoutes = {
     pagesDir,
     base,
     routes: discoveredItems,
@@ -487,6 +514,9 @@ export function discoverRoutes(options: DiscoveryOptions = {}): DiscoveredRoutes
     rootLayoutServerFile: rootDirNode.layoutServerFile,
     rootErrorFile: rootDirNode.errorFile,
   };
+
+  discoveryCache.set(cacheKey, { mtimeHash: cacheKey, result });
+  return result;
 }
 
 /**

@@ -8,7 +8,7 @@ Optional, zero-Virtual-DOM hybrid router for the **Sea** framework, unifying:
 - **Data Loaders, Guards & Cancellation** with cooperative `AbortController`, circular redirect protection, `error.sea` retry boundaries, `prefetch()`, and `revalidate()`.
 - **Isolated Subpath Entry Points:**
   - `@sea/router` — Client/isomorphic core engine, `<RouterView />`, `<Link />`, and reactive hooks (`10.89 KB gzip`).
-  - `@sea/router/discovery` — Node.js `src/pages` scanner, virtual module codegen, and `SeaRouteMap` `.d.ts` emitter.
+  - `@sea/router/discovery` — Node.js `src/pages` scanner with incremental mtime cache (`discoverRoutes`, `clearDiscoveryCache`), virtual module codegen, and `SeaRouteMap` `.d.ts` emitter.
   - `@sea/router/server` — Request-scoped SSR `resolveRouteRequest()`, `ssrRouterView()`, `ssrLink()`, `renderRouteToString()`, and `renderRouteToDocument()`.
   - `@sea/router/seo` — Built-in reactive SEO engine (`useSeo()`, `applySeoToDocument()`, `renderSeoToHead()`, `formatSeoTitle()`) for OpenGraph, Twitter Cards, canonical URLs, `hreflang`, and JSON-LD.
 

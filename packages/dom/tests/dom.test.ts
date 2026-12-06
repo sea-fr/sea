@@ -814,4 +814,39 @@ describe('@sea/dom primitives', () => {
     dispose();
     expect(events).toContain('destroy');
   });
+
+  it('exposes dedicated modular subpaths @sea/dom/transitions and @sea/dom/actions', async () => {
+    const transitions = await import('@sea/dom/transitions');
+    expect(typeof transitions.fade).toBe('function');
+    expect(typeof transitions.fly).toBe('function');
+    expect(typeof transitions.scale).toBe('function');
+    expect(typeof transitions.slide).toBe('function');
+    expect(typeof transitions.flip).toBe('function');
+
+    const actions = await import('@sea/dom/actions');
+    expect(typeof actions.useAction).toBe('function');
+
+    const node = document.createElement('div');
+    let actionRan = false;
+    let destroyed = false;
+    const testAction = (el: HTMLElement) => {
+      actionRan = true;
+      expect(el).toBe(node);
+      return {
+        destroy: () => {
+          destroyed = true;
+        },
+      };
+    };
+
+    const dispose = createRoot((d) => {
+      actions.useAction(node, testAction, undefined);
+      return d;
+    });
+
+    expect(actionRan).toBe(true);
+    expect(destroyed).toBe(false);
+    dispose();
+    expect(destroyed).toBe(true);
+  });
 });

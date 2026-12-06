@@ -32,8 +32,27 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.mjs"
+    },
+    "./transitions": {
+      "types": "./dist/transitions.d.ts",
+      "import": "./dist/transitions.mjs"
+    },
+    "./actions": {
+      "types": "./dist/actions.d.ts",
+      "import": "./dist/actions.mjs"
     }
   },
+  "seaPlatform": "neutral",
+  "seaSubpaths": [
+    {
+      "name": "transitions",
+      "platform": "neutral"
+    },
+    {
+      "name": "actions",
+      "platform": "neutral"
+    }
+  ],
   "files": [
     "dist",
     "README.md",

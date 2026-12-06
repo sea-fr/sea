@@ -253,4 +253,23 @@ describe('@sea/router Phase 4 — File-Based Route Discovery & Typegen', () => {
     expect(dts).toContain('"/docs/*slug": {');
     expect(dts).toContain('slug: string;');
   });
+
+  it('caches discovered routes across unchanged mtime and refreshes when invalidated or modified', () => {
+    const { root, pagesDir } = makeTempPagesDir({
+      'index.sea': '<template><h1>Home</h1></template>',
+      'about.sea': '<template><h1>About</h1></template>',
+    });
+
+    const res1 = discoverRoutes({ root });
+    const res2 = discoverRoutes({ root });
+    expect(res1).toBe(res2); // Same object reference from cache!
+
+    // Add a new page file
+    const contactPath = path.join(pagesDir, 'contact.sea');
+    fs.writeFileSync(contactPath, '<template><h1>Contact</h1></template>', 'utf8');
+
+    const res3 = discoverRoutes({ root });
+    expect(res3).not.toBe(res1);
+    expect(res3.routes.map((r) => r.fullPath)).toContain('/contact');
+  });
 });

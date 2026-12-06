@@ -9,7 +9,7 @@
 `@sea/router` is completely optional. Applications that do not import `@sea/router` pay **0 bytes**.
 
 - **Main client & isomorphic core (`@sea/router`):** `createRouter`, `RouterView`, `Link`, reactive hooks (`useParams`, `useQuery`, `useLoaderData`, `useRevalidate`, `useRouteError`, `useIsNavigating`, `useCurrentRoute`, `useRouter`), and top-level navigation/signal helpers. Zero Node.js or `@sea/server` dependencies.
-- **Node/Vite route discovery (`@sea/router/discovery`):** Filesystem scanner (`discoverRoutes`), virtual module generator, and `.sea/routes.d.ts` type generator.
+- **Node/Vite route discovery (`@sea/router/discovery`):** Incremental filesystem scanner (`discoverRoutes`, `clearDiscoveryCache`) with mtime-based hashing to prevent redundant disk walks, virtual module generator, and `.sea/routes.d.ts` type generator.
 - **SSR & Request Resolution (`@sea/router/server`):** Request-scoped `resolveRouteRequest()`, `ssrRouterView()`, `ssrLink()`, `renderRouteToString()`, and `renderRouteToDocument()`.
 
 ---

@@ -18,7 +18,7 @@ function evalPluginJs(
   let body = transformedCode
     .replace(/import\s+['"][^'"]+\?sea&type=style&lang\.css['"];\n?/g, '')
     .replace(
-      /import\s*\{([^}]+)\}\s*from\s*'@sea\/reactivity';\n?/g,
+      /import\s*\{([^}]+)\}\s*from\s*['"]@sea(?:-fr)?\/reactivity['"]\s*;?\n?/g,
       (_m, specs: string) => {
         for (const spec of specs.split(',')) {
           const [imported, alias] = spec.trim().split(/\s+as\s+/);
@@ -30,7 +30,7 @@ function evalPluginJs(
       }
     )
     .replace(
-      /import\s*\{([^}]+)\}\s*from\s*'@sea\/dom';\n?/g,
+      /import\s*\{([^}]+)\}\s*from\s*['"]@sea(?:-fr)?\/dom['"]\s*;?\n?/g,
       (_m, specs: string) => {
         for (const spec of specs.split(',')) {
           const [imported, alias] = spec.trim().split(/\s+as\s+/);
@@ -210,5 +210,23 @@ describe('@sea/vite-plugin', () => {
 
     app.unmount();
     delete (globalThis as Record<string, unknown>).__seaHmrCleaned;
+  });
+
+  it('dedupes and excludes @sea/devtools & @sea-fr/devtools from Vite dev pre-bundling', () => {
+    const plugin = sea();
+    const configHook =
+      typeof plugin.config === 'function' ? plugin.config : plugin.config?.handler;
+    expect(configHook).toBeDefined();
+    const userConfig = (configHook as () => {
+      resolve?: { dedupe?: string[] };
+      optimizeDeps?: { exclude?: string[] };
+    })();
+
+    expect(userConfig.resolve?.dedupe).toContain('@sea/devtools');
+    expect(userConfig.resolve?.dedupe).toContain('@sea-fr/devtools');
+    expect(userConfig.optimizeDeps?.exclude).toContain('@sea/devtools');
+    expect(userConfig.optimizeDeps?.exclude).toContain('@sea-fr/devtools');
+    expect(userConfig.optimizeDeps?.exclude).toContain('@sea-fr/router/seo');
+    expect(userConfig.optimizeDeps?.exclude).toContain('@sea-fr/runtime/islands');
   });
 });

@@ -33,8 +33,17 @@
       "@sea/reactivity": [
         "./packages/reactivity/src/index.ts"
       ],
+      "@sea/compiler/dom": [
+        "./packages/compiler/src/dom.ts"
+      ],
       "@sea/compiler": [
         "./packages/compiler/src/index.ts"
+      ],
+      "@sea/dom/transitions": [
+        "./packages/dom/src/transitions.ts"
+      ],
+      "@sea/dom/actions": [
+        "./packages/dom/src/actions.ts"
       ],
       "@sea/dom": [
         "./packages/dom/src/index.ts"

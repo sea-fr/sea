@@ -26,6 +26,7 @@ export const FORBIDDEN_WEBSITE_PATHS = [
   'tests/playground.test.ts',
   'tests/cloudflare-deploy.test.ts',
   'tests/llms-agent.test.ts',
+  'dev-dist',
 ];
 
 export const EXCLUDED_PACKAGES = new Set(['e2e']);
@@ -214,7 +215,7 @@ export function buildPublicPackageJson(sourceRootPkg) {
 export function buildPublicPackageLock(sourceLock, publicPkg) {
   const nextPackages = {};
   for (const [key, value] of Object.entries(sourceLock.packages ?? {})) {
-    if (key === 'packages/e2e' || key === 'node_modules/@sea/e2e') continue;
+    if (key === 'packages/e2e' || key === 'node_modules/@sea/e2e' || key.startsWith('node_modules/@sea-fr/')) continue;
     if (key === '') {
       nextPackages[''] = {
         name: publicPkg.name,

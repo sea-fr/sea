@@ -2,6 +2,29 @@
 
 All notable changes and architectural milestones in **Sea Framework** are documented in this file.
 
+## [0.1.2] — 2026-12-06
+
+### Modular `@sea/dom` Subpaths & Subpath Tree-Shaking (`@sea/dom/transitions`, `@sea/dom/actions`)
+- Introduced dedicated subpath entry points `@sea/dom/transitions` (`fade`, `fly`, `scale`, `slide`, `flip`) and `@sea/dom/actions` (`useAction`, `ActionFn`, `ActionReturn`) configured in `packages/dom/package.json` (`exports` and `seaSubpaths`), allowing bundlers to tree-shake unused animation or action code when only importing specific primitives.
+- Configured monorepo Vite deduplication (`SEA_DEDUPE_PACKAGES`) and dev pre-bundling exclusions to ensure seamless resolution in client bundles and unit test suites.
+
+### Incremental Route Discovery Cache (`@sea/router/discovery`)
+- Added mtime-based hashing to `discoverRoutes()` in `@sea/router/discovery`, caching parsed `DiscoveredRoutes` across repeated scans as long as route file paths, modifications (`mtimeMs`), and configured extensions remain unchanged.
+- Exported `clearDiscoveryCache()` for programmatic cache busting, drastically speeding up rapid Vite Dev server rebuilds and SSR route matching cycles.
+
+### Server-Side Rendering (SSR) Template Buffer Caching & Stream Shell Optimization (`@sea/server`, `@sea/kit`)
+- Optimized SSR streaming shell and chunk generation in `@sea/server` and `@sea/kit` using reusable pre-compiled template buffers and TextEncoder passes, minimizing memory allocation churn during high-concurrency requests.
+
+### Progressive Web App (PWA) Offline Integration & Web App Manifest (`vite-plugin-pwa`)
+- Added `vite-plugin-pwa` with `registerType: 'autoUpdate'`, Web App Manifest (`id: '/'`, `standalone` display, `#070E1A` theme color, and valid square maskable icons at `192x192` and `512x512`), and Google Fonts `CacheFirst` runtime caching.
+- Enriched `index.html` with mobile PWA meta tags (`mobile-web-app-capable`, `apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style`, `apple-mobile-web-app-title`) and synchronized Schema.org JSON-LD repository and version metadata.
+
+### Production DevTools Lazy-Loading & Vite Dev Pre-bundling (`@sea-fr/devtools`)
+- Optimized `@sea-fr/devtools` bundle footprint: configured lazy-loading in production builds with separate Rollup manual chunking (`sea-devtools`), while excluding devtools from pre-bundling during Vite Dev for instant startup.
+
+### Staged Publishing (`npm stage publish`) & 2FA Bypass Support (`scripts/prepare-publish.mjs`, `scripts/publish-public.mjs`)
+- Integrated npm staged publishing (`npm stage publish`) across release publishing workflows, enabling CI uploads without interactive 2FA prompts (`EOTP`) with maintainer batch approval on npmjs.com. Added version checks (requires `npm >= 11.15.0`) with automatic `--no-stage` fallback for direct publishing environments.
+
 ## [0.1.1] — 2026-12-06
 
 ### Project Initializer (`create-sea` / `@sea-fr/create`) & Scope Auto-Detection (`@sea/create`, `@sea/cli`)

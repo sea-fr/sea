@@ -12,45 +12,77 @@ const entryFile = path.join(pkgDir, 'src/index.ts');
 fs.rmSync(distDir, { recursive: true, force: true });
 fs.mkdirSync(distDir, { recursive: true });
 
+const emitSourcemaps = process.env.SEA_PACKAGE_SOURCEMAPS === '1';
+
 const external = [
   ...Object.keys(pkgJson.dependencies ?? {}),
   ...Object.keys(pkgJson.peerDependencies ?? {}),
   ...Object.keys(pkgJson.optionalDependencies ?? {}),
   ...(Array.isArray(pkgJson.seaExternals) ? pkgJson.seaExternals : []),
 ];
-const platform = pkgJson.seaPlatform === 'node' ? 'node' : 'neutral';
+const defaultPlatform = pkgJson.seaPlatform === 'node' ? 'node' : 'neutral';
 
-await esbuild.build({
-  entryPoints: [entryFile],
-  outfile: path.join(distDir, 'index.mjs'),
-  bundle: true,
-  format: 'esm',
-  platform,
-  target: 'es2022',
-  sourcemap: true,
-  treeShaking: true,
-  external,
-  mainFields: ['module', 'main'],
-});
+const entriesByPlatform = new Map([
+  ['neutral', {}],
+  ['node', {}],
+]);
+
+entriesByPlatform.get(defaultPlatform)[`index`] = entryFile;
 
 const subpaths = Array.isArray(pkgJson.seaSubpaths) ? pkgJson.seaSubpaths : [];
 for (const sub of subpaths) {
   const subName = typeof sub === 'string' ? sub : sub.name;
-  const subPlatform = typeof sub === 'object' && sub.platform ? sub.platform : platform;
+  const subPlatform =
+    typeof sub === 'object' && sub.platform === 'node'
+      ? 'node'
+      : typeof sub === 'object' && sub.platform === 'neutral'
+        ? 'neutral'
+        : defaultPlatform;
   const subEntry = path.join(pkgDir, 'src', `${subName}.ts`);
   if (!fs.existsSync(subEntry)) continue;
-  await esbuild.build({
-    entryPoints: [subEntry],
-    outfile: path.join(distDir, `${subName}.mjs`),
-    bundle: true,
-    format: 'esm',
-    platform: subPlatform,
-    target: 'es2022',
-    sourcemap: true,
-    treeShaking: true,
-    external,
-    mainFields: ['module', 'main'],
-  });
+  entriesByPlatform.get(subPlatform)[subName] = subEntry;
+}
+
+for (const [groupPlatform, entryPoints] of entriesByPlatform.entries()) {
+  const names = Object.keys(entryPoints);
+  if (names.length === 0) continue;
+
+  if (names.length === 1) {
+    const singleName = names[0];
+    await esbuild.build({
+      entryPoints: [entryPoints[singleName]],
+      outfile: path.join(distDir, `${singleName}.mjs`),
+      bundle: true,
+      format: 'esm',
+      platform: groupPlatform,
+      target: 'es2022',
+      minify: true,
+      legalComments: 'none',
+      sourcemap: emitSourcemaps,
+      treeShaking: true,
+      external,
+      mainFields: ['module', 'main'],
+    });
+  } else {
+    await esbuild.build({
+      entryPoints,
+      outdir: distDir,
+      bundle: true,
+      splitting: true,
+      format: 'esm',
+      platform: groupPlatform,
+      target: 'es2022',
+      minify: true,
+      legalComments: 'none',
+      sourcemap: emitSourcemaps,
+      treeShaking: true,
+      entryNames: '[name]',
+      chunkNames: 'chunks/[name]-[hash]',
+      outExtension: { '.js': '.mjs' },
+      external,
+      mainFields: ['module', 'main'],
+    });
+  }
 }
 
 const binEntry = path.join(pkgDir, 'src/bin.ts');
@@ -63,7 +95,9 @@ if (fs.existsSync(binEntry)) {
     format: 'esm',
     platform: 'node',
     target: 'es2022',
-    sourcemap: true,
+    minify: true,
+    legalComments: 'none',
+    sourcemap: emitSourcemaps,
     treeShaking: true,
     external,
     banner: { js: '#!/usr/bin/env node' },
@@ -72,29 +106,19 @@ if (fs.existsSync(binEntry)) {
   fs.chmodSync(binOut, 0o755);
 }
 
-// Emit minified bundle to measure real production footprint
-const minResult = await esbuild.build({
-  entryPoints: [entryFile],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform,
-  target: 'es2022',
-  minify: true,
-  treeShaking: true,
-  external,
-  mainFields: ['module', 'main'],
-});
+const indexOutBytes = fs.readFileSync(path.join(distDir, 'index.mjs'));
+const gzipBytes = zlib.gzipSync(indexOutBytes);
 
-const minBytes = minResult.outputFiles[0].contents;
-const gzipBytes = zlib.gzipSync(minBytes);
-
-// Emit TypeScript declarations via tsc 7
+// Emit TypeScript declarations via tsc 7 (omit declarationMap & sourceMap for lean npm tarballs unless opted in)
 const rootDir = path.resolve(pkgDir, '../..');
 const tscBin = path.join(rootDir, 'node_modules/typescript/bin/tsc');
 const tsconfigBuild = path.join(pkgDir, 'tsconfig.build.json');
+const tscArgs = [tscBin, '-p', tsconfigBuild];
+if (!emitSourcemaps) {
+  tscArgs.push('--declarationMap', 'false', '--sourceMap', 'false');
+}
 
-execFileSync(process.execPath, [tscBin, '-p', tsconfigBuild], {
+execFileSync(process.execPath, tscArgs, {
   cwd: pkgDir,
   stdio: 'inherit',
 });
@@ -114,5 +138,5 @@ if (fs.existsSync(rootLicense)) {
 }
 
 console.log(
-  `Built ${pkgJson.name}@${pkgJson.version}: ${(minBytes.length / 1024).toFixed(2)} KB min (${(gzipBytes.length / 1024).toFixed(2)} KB gzip)`
+  `Built ${pkgJson.name}@${pkgJson.version}: ${(indexOutBytes.length / 1024).toFixed(2)} KB min (${(gzipBytes.length / 1024).toFixed(2)} KB gzip)`
 );

@@ -15,6 +15,11 @@ npm install @sea/dom
 - **Control Flow & Boundaries:** `ifBlock`, `eachBlock`, `awaitBlock`, `mountComponent`, `dynamicComponent`, `renderSlot`, `errorBoundary`, `portal`, `bindableProp`, `context`, `injectStyle`
 - **Transitions & Media:** `fade`, `fly`, `scale`, `slide`, `flip`, `Image`, `Picture`
 
+## Modular Subpaths (Tree-Shaking)
+
+- **`@sea/dom/transitions`**: `fade`, `fly`, `scale`, `slide`, `flip`
+- **`@sea/dom/actions`**: `useAction`, `ActionFn`, `ActionReturn`
+
 ## Repository
 
 Part of [Sea Framework](https://github.com/sea-fr/sea) · MIT License.

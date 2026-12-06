@@ -597,6 +597,31 @@ describe('@sea/compiler end-to-end compilation', () => {
     expect(ssrRes.code).toContain('$$ssrStyleAttr(');
     expect(ssrRes.code).toContain(', true]');
   });
+
+  it('provides lean @sea/compiler/dom subpath matching compile(target: dom) without SSR or typecheck bloat', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { compileDom } = await import('../src/dom');
+
+    const source = `<script lang="ts">
+  let n = state(2);
+  const squared = derive(() => n * n);
+</script>
+<template><p class="val">{squared}</p></template>
+<style>.val { color: cyan; }</style>`;
+
+    const domOnly = compileDom(source, { filename: 'LeanDom.sea' });
+    const fullDom = compile(source, { filename: 'LeanDom.sea', target: 'dom' });
+    expect(domOnly.diagnostics).toEqual([]);
+    expect(domOnly.code).toBe(fullDom.code);
+    expect(domOnly.css).toBe(fullDom.css);
+    expect(domOnly.scopeId).toBe(fullDom.scopeId);
+
+    const domDistPath = path.resolve(__dirname, '../dist/dom.mjs');
+    if (fs.existsSync(domDistPath)) {
+      const domCode = fs.readFileSync(domDistPath, 'utf8');
+      expect(domCode).not.toContain('generateTypecheckModule');
+      expect(domCode).not.toContain('generateSsrCode');
+    }
+  });
 });
-
-
