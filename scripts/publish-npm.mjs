@@ -29,6 +29,8 @@ export function parseNpmArgs(argv) {
   let provenance = false;
   let fromChangeset = false;
   let otp = process.env.NPM_OTP || process.env.npm_config_otp || '';
+  let otpFromCli = false;
+  let stageFlag;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -38,15 +40,21 @@ export function parseNpmArgs(argv) {
     else if (arg === '--skip-build') skipBuild = true;
     else if (arg === '--provenance') provenance = true;
     else if (arg === '--from-changeset') fromChangeset = true;
+    else if (arg === '--stage' || arg === '--staged') stageFlag = true;
+    else if (arg === '--no-stage' || arg === '--no-staged') stageFlag = false;
     else if (arg === '--tag' && argv[i + 1]) tag = argv[++i];
     else if (arg.startsWith('--tag=')) tag = arg.slice('--tag='.length);
     else if (arg === '--registry' && argv[i + 1]) registry = argv[++i];
     else if (arg.startsWith('--registry=')) registry = arg.slice('--registry='.length);
     else if (arg === '--scope' && argv[i + 1]) scope = argv[++i];
     else if (arg.startsWith('--scope=')) scope = arg.slice('--scope='.length);
-    else if (arg === '--otp' && argv[i + 1]) otp = argv[++i];
-    else if (arg.startsWith('--otp=')) otp = arg.slice('--otp='.length);
-    else if (arg === '--prerelease') {
+    else if (arg === '--otp' && argv[i + 1]) {
+      otp = argv[++i];
+      otpFromCli = true;
+    } else if (arg.startsWith('--otp=')) {
+      otp = arg.slice('--otp='.length);
+      otpFromCli = true;
+    } else if (arg === '--prerelease') {
       const next = argv[i + 1];
       if (next && !next.startsWith('-')) {
         prerelease = argv[++i];
@@ -70,9 +78,19 @@ export function parseNpmArgs(argv) {
     throw new Error('Refusing --prod publish with tag "staging". Specify --tag latest.');
   }
 
+  const trimmedOtp = otp.trim();
+  const envStaged = process.env.NPM_STAGED_PUBLISH;
+  const stage =
+    stageFlag !== undefined
+      ? stageFlag
+      : envStaged !== undefined && envStaged !== ''
+        ? envStaged !== 'false'
+        : !otpFromCli;
+
   return {
     mode,
     isStaging,
+    stage,
     tag: resolvedTag,
     registry: resolvedRegistry,
     scope: scope === 'canonical' || scope === '@sea' ? '' : scope,
@@ -81,7 +99,7 @@ export function parseNpmArgs(argv) {
     skipBuild,
     fromChangeset,
     provenance: provenance || (!isStaging && process.env.GITHUB_ACTIONS === 'true'),
-    otp: otp.trim(),
+    otp: trimmedOtp,
   };
 }
 
@@ -109,9 +127,11 @@ function hasNpmSession(registry, token) {
 }
 
 export function publishToNpm(rawOpts = {}) {
+  const envStaged = process.env.NPM_STAGED_PUBLISH;
   const opts = {
     mode: 'staging',
     isStaging: true,
+    stage: envStaged !== undefined && envStaged !== '' ? envStaged !== 'false' : true,
     tag: process.env.NPM_STAGING_TAG || 'staging',
     registry: process.env.NPM_STAGING_REGISTRY || process.env.NPM_REGISTRY || 'https://registry.npmjs.org',
     scope: process.env.NPM_SCOPE || DEFAULT_NPM_SCOPE,
@@ -135,12 +155,13 @@ export function publishToNpm(rawOpts = {}) {
 
   console.log(
     `[publish-npm] Target mode=${opts.mode} | scope=${opts.scope || '@sea'} | registry=${opts.registry} | tag=${opts.tag}` +
+      ` | publish=${opts.stage ? 'staged (no 2FA)' : 'direct'}` +
       `${opts.prerelease ? ` | prerelease=${opts.prerelease}` : ''}${opts.dryRun ? ' | dry-run' : ''}`
   );
 
   if (!opts.dryRun && !hasNpmSession(opts.registry, token)) {
     throw new Error(
-      `Missing npm credentials for ${opts.registry}. Configure npm Trusted Publishing (OIDC), set NPM_TOKEN (with Bypass 2FA), pass --otp=<code>, or pass --dry-run.`
+      `Missing npm credentials for ${opts.registry}. Configure npm Trusted Publishing (OIDC) or set NPM_TOKEN (staged publish works without Bypass 2FA), or pass --dry-run.`
     );
   }
 
@@ -150,6 +171,7 @@ export function publishToNpm(rawOpts = {}) {
     dryRun: opts.dryRun,
     skipBuild: opts.skipBuild,
     provenance: opts.provenance,
+    stage: opts.stage,
     tag: opts.tag,
     registry: opts.registry,
     scope: opts.scope,

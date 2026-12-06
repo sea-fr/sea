@@ -165,6 +165,7 @@ export function buildPublicPackageJson(sourceRootPkg) {
       'publish:npm:staging': 'node scripts/publish-npm.mjs --staging',
       'publish:npm:staging:dry-run': 'node scripts/publish-npm.mjs --staging --dry-run',
       'publish:npm': 'node scripts/publish-npm.mjs --prod',
+      'publish:npm:direct': 'node scripts/publish-npm.mjs --prod --no-stage',
       'publish:npm:canonical': 'node scripts/publish-npm.mjs --prod --scope @sea',
       'publish:github': 'node scripts/publish-github.mjs --release --packages',
       'publish:github:dry-run': 'node scripts/publish-github.mjs --release --packages --dry-run',

@@ -19,11 +19,13 @@ import {
   parseChangesetMarkdown,
 } from '../scripts/changeset.mjs';
 import {
+  buildNpmPublishArgs,
   collectWorkspacePackages,
   formatPrereleaseVersion,
   PACKAGE_ORDER,
   parseArgs as parsePrepareArgs,
   stagePackages,
+  supportsNpmStagedPublish,
   transformPackageName,
   withTempNpmrc,
 } from '../scripts/prepare-publish.mjs';
@@ -1153,15 +1155,56 @@ describe('Public Repository Sync & Release Publishing', () => {
     const workflowYaml = fs.readFileSync(path.resolve('.github/workflows/publish.yml'), 'utf8');
     expect(workflowYaml).toContain('github-release');
     expect(workflowYaml).toContain('release_tag');
+    expect(workflowYaml).toContain('staged_publish');
     expect(workflowYaml).toContain('npm_otp');
-    expect(workflowYaml).toContain('npm@^11.5.1');
+    expect(workflowYaml).toContain('npm@^11.15.0');
     expect(workflowYaml).toContain('body_path: .release-artifacts/RELEASE_NOTES.md');
 
+    const npmDefaultStage = parseNpmArgs(['--prod']);
+    expect(npmDefaultStage.stage).toBe(true);
+    const npmDirectNoStage = parseNpmArgs(['--prod', '--no-stage']);
+    expect(npmDirectNoStage.stage).toBe(false);
     const npmWithOtp = parseNpmArgs(['--prod', '--otp', '123456']);
     expect(npmWithOtp.otp).toBe('123456');
+    expect(npmWithOtp.stage).toBe(false);
 
+    const prepDefaultStage = parsePrepareArgs(['--publish']);
+    expect(prepDefaultStage.stage).toBe(true);
+    const prepNoStage = parsePrepareArgs(['--publish', '--no-stage']);
+    expect(prepNoStage.stage).toBe(false);
     const prepWithOtp = parsePrepareArgs(['--publish', '--otp=654321']);
     expect(prepWithOtp.otp).toBe('654321');
+    expect(prepWithOtp.stage).toBe(false);
+
+    const publicProdStage = parsePublicPublishArgs(['--prod']);
+    expect(publicProdStage.stage).toBe(true);
+    const publicProdNoStage = parsePublicPublishArgs(['--prod', '--no-stage']);
+    expect(publicProdNoStage.stage).toBe(false);
+
+    expect(supportsNpmStagedPublish('10.9.9')).toBe(false);
+    expect(supportsNpmStagedPublish('11.14.9')).toBe(false);
+    expect(supportsNpmStagedPublish('11.15.0')).toBe(true);
+    expect(supportsNpmStagedPublish('12.0.0')).toBe(true);
+
+    expect(
+      buildNpmPublishArgs({
+        tag: 'latest',
+        provenance: true,
+        stage: true,
+        otp: '123456',
+        isOfficialNpmRegistry: true,
+      })
+    ).toEqual(['stage', 'publish', '--access', 'public', '--tag', 'latest', '--provenance']);
+
+    expect(
+      buildNpmPublishArgs({
+        tag: 'latest',
+        registry: 'https://npm.pkg.github.com',
+        provenance: true,
+        stage: true,
+        isOfficialNpmRegistry: false,
+      })
+    ).toEqual(['publish', '--access', 'public', '--tag', 'latest', '--registry', 'https://npm.pkg.github.com']);
 
     const prevOidcUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
     const prevNodeAuth = process.env.NODE_AUTH_TOKEN;

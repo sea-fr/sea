@@ -113,12 +113,20 @@ GITHUB_TOKEN=<gh_token> node scripts/publish-public.mjs --prod --github-only
 Or run individual registry scripts separately:
 
 ```bash
-# Staging npm preview / publish (@sea-fr/*, dist-tag: staging)
+# Staging npm preview / staged upload (@sea-fr/*, dist-tag: staging, no 2FA during CI upload)
 npm run publish:npm:staging:dry-run
 NPM_TOKEN=<token> npm run publish:npm:staging
 
-# Production npm publish (@sea-fr/*, dist-tag: latest)
+# Production npm staged upload (@sea-fr/*, dist-tag: latest, no 2FA during upload)
 NPM_TOKEN=<token> npm run publish:npm
+
+# Direct npm publish (requires OIDC Trusted Publishing, Bypass-2FA token, or --otp=<code>)
+NPM_TOKEN=<token> npm run publish:npm:direct
+
+# Review & approve staged packages with 2FA after CI completes:
+npm stage list
+npm stage approve <stage-id>
+# Or approve all staged monorepo packages as one batch on https://www.npmjs.com (Profile -> Staged Packages)
 
 # Publish @sea-fr/* to GitHub Packages + GitHub Release on sea-fr/sea (auto-extracts CHANGELOG.md notes)
 npm run publish:github:dry-run
@@ -127,6 +135,8 @@ GITHUB_TOKEN=<token> npm run publish:github
 # Extract matching CHANGELOG.md section into .release-artifacts/RELEASE_NOTES.md for any version/tag
 node scripts/publish-github.mjs --extract-notes --tag v0.1.1 --notes-out .release-artifacts/RELEASE_NOTES.md
 ```
+
+> **Staged Publishing (`npm >= 11.15.0`)**: `.github/workflows/publish.yml` installs `npm@^11.15.0` and uses `npm stage publish` by default (`staged_publish: true`). Packages are uploaded to npm's staging queue without requiring a 2FA prompt (`EOTP`), and maintainers approve all staged packages together on `npmjs.com` -> **Staged Packages** (with a single 2FA confirmation) or via `npm stage approve`. Set `staged_publish: false` (or pass `--no-stage`) only when using direct publish.
 
 ---
 
@@ -147,7 +157,7 @@ VSCE_PAT=<token> OVSX_PAT=<token> npm run publish:vscode
 
 Never commit credentials to git. Configure these repository/organization secrets:
 
-- `NPM_TOKEN` — Optional when **npm Trusted Publishing (OIDC)** is configured on npmjs.org for `sea-fr/sea` (`.github/workflows/publish.yml`). Otherwise use a **Granular Access Token** with **Read and write** permission on `@sea-fr` (and `create-sea`) **and "Bypass two-factor authentication (2FA)" enabled** (without Bypass 2FA or OIDC, CI publishes will fail with `EOTP`; for manual dispatches you can also pass `npm_otp`).
+- `NPM_TOKEN` — Optional when **npm Trusted Publishing (OIDC)** is configured on npmjs.org for `sea-fr/sea` (`.github/workflows/publish.yml`). With **npm Staged Publishing** (`staged_publish: true`, default), CI runs `npm stage publish` so even a standard read/write Granular Access Token **without** Bypass 2FA can upload packages cleanly without `EOTP`; for direct publishing (`staged_publish: false`), enable OIDC, check **Bypass two-factor authentication (2FA)**, or pass `npm_otp`.
 - `GH_PAT` (or `PUBLIC_REPO_TOKEN`) — Fine-grained PAT (Resource owner `sea-fr`) with `Contents: Read and write` + `Workflows: Read and write` on `sea-fr/sea` (or Classic PAT with `repo` + `workflow`), required by `.github/workflows/sync-public.yml`
 - `PUBLIC_REPO_URL` — Optional HTTPS clone URL override for the public target repo (defaults to `https://github.com/sea-fr/sea.git`)
 - `GITHUB_TOKEN` — Built-in GitHub Actions token (or PAT with `repo` + `write:packages` locally)

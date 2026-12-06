@@ -34,6 +34,7 @@ export function parsePublicPublishArgs(argv) {
   let provenance = false;
   let provenanceOff = false;
   let fromChangeset = false;
+  let stageFlag;
   let help = false;
   let tag = '';
   let gitTag = '';
@@ -69,6 +70,8 @@ export function parsePublicPublishArgs(argv) {
     else if (arg === '--provenance') provenance = true;
     else if (arg === '--no-provenance') provenanceOff = true;
     else if (arg === '--from-changeset') fromChangeset = true;
+    else if (arg === '--stage' || arg === '--staged') stageFlag = true;
+    else if (arg === '--no-stage' || arg === '--no-staged') stageFlag = false;
     else if (arg === '--tag' && argv[i + 1]) tag = argv[++i];
     else if (arg.startsWith('--tag=')) tag = arg.slice('--tag='.length);
     else if (arg === '--git-tag' && argv[i + 1]) gitTag = argv[++i];
@@ -114,11 +117,19 @@ export function parsePublicPublishArgs(argv) {
   }
 
   const normalizedScope = scope === 'canonical' || scope === '@sea' ? '' : scope;
+  const envStaged = process.env.NPM_STAGED_PUBLISH;
+  const stage =
+    stageFlag !== undefined
+      ? stageFlag
+      : envStaged !== undefined && envStaged !== ''
+        ? envStaged !== 'false'
+        : true;
 
   return {
     help,
     mode,
     isStaging,
+    stage,
     npm,
     github,
     packages,
@@ -142,6 +153,13 @@ export function parsePublicPublishArgs(argv) {
 
 function hasNpmAuth(registry, token) {
   if (token) return true;
+  if (
+    process.env.GITHUB_ACTIONS === 'true' &&
+    process.env.ACTIONS_ID_TOKEN_REQUEST_URL &&
+    registry.replace(/\/+$/, '') === 'https://registry.npmjs.org'
+  ) {
+    return true;
+  }
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   try {
     withTempNpmrc({ registry, token: '' }, (env) => {
@@ -157,9 +175,11 @@ function hasNpmAuth(registry, token) {
 }
 
 export async function publishFromPublicRepo(rawOpts = {}) {
+  const envStaged = process.env.NPM_STAGED_PUBLISH;
   const opts = {
     mode: 'staging',
     isStaging: true,
+    stage: envStaged !== undefined && envStaged !== '' ? envStaged !== 'false' : true,
     npm: true,
     github: true,
     packages: true,
@@ -196,7 +216,7 @@ export async function publishFromPublicRepo(rawOpts = {}) {
   if (!opts.dryRun) {
     if (opts.npm && !hasNpmAuth(opts.registry, npmToken)) {
       throw new Error(
-        `[publish-public] Missing npm credentials for ${opts.registry}. Set NPM_TOKEN (Automation token for ${opts.scope || '@sea'}), run \`npm login\`, or pass --dry-run.`
+        `[publish-public] Missing npm credentials for ${opts.registry}. Configure npm Trusted Publishing (OIDC), set NPM_TOKEN (staged publish works without Bypass 2FA), run \`npm login\`, or pass --dry-run.`
       );
     }
     if (opts.github && opts.release && !githubToken) {
@@ -237,6 +257,7 @@ export async function publishFromPublicRepo(rawOpts = {}) {
     npmResults = publishToNpm({
       mode: opts.mode,
       isStaging: opts.isStaging,
+      stage: opts.stage,
       tag: opts.tag,
       registry: opts.registry,
       scope: opts.scope,

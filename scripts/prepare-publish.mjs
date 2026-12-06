@@ -41,6 +41,8 @@ export function parseArgs(argv) {
   let outDir = '.release-artifacts';
   let createSeaAlias;
   let otp = process.env.NPM_OTP || process.env.npm_config_otp || '';
+  let otpFromCli = false;
+  let stageFlag;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -49,6 +51,8 @@ export function parseArgs(argv) {
     else if (arg === '--dry-run') dryRun = true;
     else if (arg === '--skip-build') skipBuild = true;
     else if (arg === '--provenance') provenance = true;
+    else if (arg === '--stage' || arg === '--staged') stageFlag = true;
+    else if (arg === '--no-stage' || arg === '--no-staged') stageFlag = false;
     else if (arg === '--with-create-sea') createSeaAlias = true;
     else if (arg === '--no-create-sea') createSeaAlias = false;
     else if (arg === '--tag' && argv[i + 1]) tag = argv[++i];
@@ -63,9 +67,23 @@ export function parseArgs(argv) {
       prerelease = arg.slice('--prerelease='.length);
     } else if (arg === '--out-dir' && argv[i + 1]) outDir = argv[++i];
     else if (arg.startsWith('--out-dir=')) outDir = arg.slice('--out-dir='.length);
-    else if (arg === '--otp' && argv[i + 1]) otp = argv[++i];
-    else if (arg.startsWith('--otp=')) otp = arg.slice('--otp='.length);
+    else if (arg === '--otp' && argv[i + 1]) {
+      otp = argv[++i];
+      otpFromCli = true;
+    } else if (arg.startsWith('--otp=')) {
+      otp = arg.slice('--otp='.length);
+      otpFromCli = true;
+    }
   }
+
+  const trimmedOtp = otp.trim();
+  const envStaged = process.env.NPM_STAGED_PUBLISH;
+  const stage =
+    stageFlag !== undefined
+      ? stageFlag
+      : envStaged !== undefined && envStaged !== ''
+        ? envStaged !== 'false'
+        : !otpFromCli;
 
   return {
     pack,
@@ -73,13 +91,14 @@ export function parseArgs(argv) {
     dryRun,
     skipBuild,
     provenance,
+    stage,
     tag,
     registry,
     scope,
     prerelease,
     outDir,
     createSeaAlias,
-    otp: otp.trim(),
+    otp: trimmedOtp,
   };
 }
 
@@ -419,6 +438,46 @@ export function withTempNpmrc({ registry, token }, fn) {
   }
 }
 
+export function supportsNpmStagedPublish(versionString) {
+  const match = String(versionString || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return major > 11 || (major === 11 && minor >= 15);
+}
+
+export function buildNpmPublishArgs({
+  tag = 'latest',
+  registry = '',
+  provenance = false,
+  stage = false,
+  dryRun = false,
+  otp = '',
+  isOfficialNpmRegistry = true,
+} = {}) {
+  const useStagedPublish = Boolean(stage && isOfficialNpmRegistry);
+  const args = useStagedPublish
+    ? ['stage', 'publish', '--access', 'public', '--tag', tag]
+    : ['publish', '--access', 'public', '--tag', tag];
+
+  if (provenance && isOfficialNpmRegistry) args.push('--provenance');
+  if (registry) args.push('--registry', registry);
+  if (!useStagedPublish && otp && isOfficialNpmRegistry) args.push('--otp', otp);
+  if (dryRun) args.push('--dry-run');
+  return args;
+}
+
+function readNpmVersion(npmCmd) {
+  try {
+    return execFileSync(npmCmd, ['--version'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return '';
+  }
+}
+
 function sha256File(filePath) {
   const hash = crypto.createHash('sha256');
   hash.update(fs.readFileSync(filePath));
@@ -540,33 +599,68 @@ export function runPreparePublish(opts) {
       ).trim();
 
       const otpCode = String(opts.otp || process.env.NPM_OTP || '').trim();
+      const useStagedPublish = opts.stage !== false && isOfficialNpmRegistry;
+      const npmVersion = readNpmVersion(npmCmd);
+      const cliSupportsStage = supportsNpmStagedPublish(npmVersion);
+
+      if (useStagedPublish && !opts.dryRun && !cliSupportsStage) {
+        throw new Error(
+          `[prepare-publish] Staged publishing (\`npm stage publish\`) requires npm >= 11.15.0 (found npm ${npmVersion || 'unknown'}). ` +
+            'Upgrade npm (`npm install -g "npm@^11.15.0"`) or pass --no-stage for direct `npm publish`.'
+        );
+      }
+
       const authMode = token
         ? 'token'
-        : process.env.ACTIONS_ID_TOKEN_REQUEST_URL && targetRegistry.replace(/\/+$/, '') === 'https://registry.npmjs.org'
+        : process.env.ACTIONS_ID_TOKEN_REQUEST_URL && isOfficialNpmRegistry
           ? 'oidc-trusted-publisher'
           : 'npmrc-session';
 
       console.log(
-        `[prepare-publish] Publishing ${packages.size} package(s) -> ${targetRegistry} (tag="${opts.tag}", auth=${authMode}${otpCode ? ', otp=provided' : ''}${opts.dryRun ? ', dry-run' : ''})...`
+        `[prepare-publish] ${useStagedPublish ? 'Staging' : 'Publishing'} ${packages.size} package(s) -> ${targetRegistry} ` +
+          `(mode=${useStagedPublish ? 'npm stage publish (no 2FA)' : 'direct npm publish'}, tag="${opts.tag}", auth=${authMode}` +
+          `${!useStagedPublish && otpCode ? ', otp=provided' : ''}${opts.dryRun ? ', dry-run' : ''})...`
       );
 
-      withTempNpmrc({ registry: targetRegistry, token }, (env) => {
-        const isOfficialNpmRegistry =
-          !opts.registry || opts.registry.replace(/\/+$/, '') === 'https://registry.npmjs.org';
-        for (const entry of packages.values()) {
-          const args = ['publish', '--access', 'public', '--tag', opts.tag];
-          if (opts.provenance && isOfficialNpmRegistry) args.push('--provenance');
-          if (opts.registry) args.push('--registry', opts.registry);
-          if (otpCode && isOfficialNpmRegistry) args.push('--otp', otpCode);
-          if (opts.dryRun) args.push('--dry-run');
+      if (useStagedPublish && opts.dryRun && !cliSupportsStage) {
+        const previewArgs = buildNpmPublishArgs({
+          tag: opts.tag,
+          registry: opts.registry,
+          provenance: opts.provenance,
+          stage: true,
+          dryRun: true,
+          otp: otpCode,
+          isOfficialNpmRegistry,
+        });
+        console.log(
+          `  [dry-run] Local npm ${npmVersion || 'unknown'} < 11.15.0; previewing tarball check via \`npm publish --dry-run\` (CI runs \`npm ${previewArgs.join(' ')}\`).`
+        );
+      }
 
-          console.log(`  ${opts.dryRun ? '[dry-run] ' : ''}Publishing ${entry.pkgJson.name}@${entry.pkgJson.version}...`);
+      let stagedCount = 0;
+      withTempNpmrc({ registry: targetRegistry, token }, (env) => {
+        for (const entry of packages.values()) {
+          const runStageCmd = useStagedPublish && (!opts.dryRun || cliSupportsStage);
+          const args = buildNpmPublishArgs({
+            tag: opts.tag,
+            registry: opts.registry,
+            provenance: opts.provenance,
+            stage: runStageCmd,
+            dryRun: opts.dryRun,
+            otp: otpCode,
+            isOfficialNpmRegistry,
+          });
+
+          console.log(
+            `  ${opts.dryRun ? '[dry-run] ' : ''}${useStagedPublish ? 'Staging' : 'Publishing'} ${entry.pkgJson.name}@${entry.pkgJson.version}...`
+          );
           try {
             execFileSync(npmCmd, args, {
               cwd: entry.pkgDir,
               env,
               stdio: 'inherit',
             });
+            stagedCount += 1;
           } catch (err) {
             if (entry.isAliasPackage && !opts.dryRun) {
               console.warn(
@@ -575,12 +669,12 @@ export function runPreparePublish(opts) {
               );
               continue;
             }
-            if (isOfficialNpmRegistry && !otpCode && token) {
+            if (isOfficialNpmRegistry && !useStagedPublish && !otpCode && token) {
               console.error(
                 '\n[prepare-publish] Hint: If npm returned EOTP (2FA required):\n' +
-                  '  1. On npmjs.org -> Access Tokens, create a Granular Access Token with "Read and write" AND check "Bypass two-factor authentication (2FA)" for NPM_TOKEN, OR\n' +
-                  '  2. Configure npm Trusted Publishing (OIDC) on npmjs.org for repo sea-fr/sea (workflow publish.yml) and remove NPM_TOKEN, OR\n' +
-                  '  3. Pass a 6-digit authenticator code via --otp=<code> (or workflow input npm_otp).\n'
+                  '  1. Use Staged Publishing (`--stage` with npm >= 11.15.0) so CI uploads without 2FA and you approve on npmjs.com, OR\n' +
+                  '  2. On npmjs.org -> Access Tokens, create a Granular Access Token with "Bypass two-factor authentication (2FA)", OR\n' +
+                  '  3. Configure npm Trusted Publishing (OIDC) on npmjs.org for repo sea-fr/sea (workflow publish.yml) and remove NPM_TOKEN.\n'
               );
             }
             throw err;
@@ -588,7 +682,16 @@ export function runPreparePublish(opts) {
         }
       });
 
-      console.log('[prepare-publish] Publish complete.');
+      if (useStagedPublish && !opts.dryRun) {
+        console.log(
+          `\n[prepare-publish] Staged ${stagedCount} package(s) in npm's staging queue (no 2FA needed during upload).\n` +
+            '  Next step — review & approve with 2FA to publish live:\n' +
+            '    - Web UI (recommended for monorepos): https://www.npmjs.com -> Profile -> Staged Packages (approve all as a batch with 1x 2FA)\n' +
+            '    - CLI: `npm stage list` then `npm stage approve <stage-id>`\n'
+        );
+      } else {
+        console.log('[prepare-publish] Publish complete.');
+      }
     }
 
     return summaryRows;

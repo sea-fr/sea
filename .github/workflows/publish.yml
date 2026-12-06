@@ -52,8 +52,13 @@ on:
         required: false
         type: string
         default: ''
+      staged_publish:
+        description: 'Use npm staged publishing (npm stage publish — no 2FA required during CI upload; approve on npmjs.com)'
+        required: false
+        type: boolean
+        default: true
       npm_otp:
-        description: 'Optional 6-digit npm 2FA OTP code (only needed if NPM_TOKEN lacks Bypass 2FA and OIDC Trusted Publishing is not configured)'
+        description: 'Optional 6-digit npm 2FA OTP code (only needed when staged_publish=false without Bypass 2FA / OIDC)'
         required: false
         type: string
         default: ''
@@ -162,13 +167,13 @@ jobs:
           path: .release-artifacts/*
           retention-days: 30
 
-      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+      - name: Ensure npm >= 11.15.0 for Staged Publishing & OIDC
         if: |
           inputs.dry_run != true && (
             (github.event_name == 'workflow_dispatch' && (inputs.target == 'staging-npm' || inputs.target == 'all-staging' || inputs.target == 'production-npm' || inputs.target == 'npm-github' || inputs.target == 'all')) ||
             startsWith(github.ref, 'refs/tags/v')
           )
-        run: npm install -g "npm@^11.5.1"
+        run: npm install -g "npm@^11.15.0"
 
       - name: Publish @sea-fr/* to Staging npm
         if: |
@@ -180,8 +185,14 @@ jobs:
           NPM_STAGING_REGISTRY: ${{ inputs.staging_registry }}
           INPUT_NPM_TAG: ${{ inputs.npm_tag }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_STAGED_PUBLISH: ${{ inputs.staged_publish }}
         run: |
           ARGS=(--staging --scope @sea-fr --skip-build)
+          if [ "$INPUT_STAGED_PUBLISH" = "false" ]; then
+            ARGS+=(--no-stage)
+          else
+            ARGS+=(--stage)
+          fi
           if [ -n "$INPUT_NPM_TAG" ]; then ARGS+=(--tag "$INPUT_NPM_TAG"); fi
           if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
           node scripts/publish-npm.mjs "${ARGS[@]}"
@@ -212,8 +223,14 @@ jobs:
           NPM_OTP: ${{ inputs.npm_otp }}
           INPUT_NPM_TAG: ${{ inputs.npm_tag }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_STAGED_PUBLISH: ${{ inputs.staged_publish }}
         run: |
           ARGS=(--prod --scope @sea-fr --skip-build --provenance)
+          if [ "$INPUT_STAGED_PUBLISH" = "false" ]; then
+            ARGS+=(--no-stage)
+          else
+            ARGS+=(--stage)
+          fi
           if [ -n "$INPUT_NPM_TAG" ]; then ARGS+=(--tag "$INPUT_NPM_TAG"); fi
           if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
           node scripts/publish-npm.mjs "${ARGS[@]}"
