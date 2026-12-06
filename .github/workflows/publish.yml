@@ -73,12 +73,14 @@ jobs:
 
       - name: Apply Changeset version bumps (if enabled)
         if: github.event_name == 'workflow_dispatch' && inputs.apply_changeset == true
+        env:
+          CHANGESET_SNAPSHOT: ${{ inputs.changeset_snapshot }}
         run: |
-          ARGS="version --skip-build"
-          if [ -n "${{ inputs.changeset_snapshot }}" ]; then
-            ARGS="$ARGS --snapshot ${{ inputs.changeset_snapshot }}"
+          if [ -n "$CHANGESET_SNAPSHOT" ]; then
+            node scripts/changeset.mjs version --skip-build --snapshot "$CHANGESET_SNAPSHOT"
+          else
+            node scripts/changeset.mjs version --skip-build
           fi
-          node scripts/changeset.mjs $ARGS
 
       - name: Build all 16 packages in topological order
         run: npm run build:packages
@@ -92,12 +94,14 @@ jobs:
         run: node scripts/prepare-publish.mjs --pack --skip-build --out-dir .release-artifacts
 
       - name: Package self-contained VS Code Extension (.vsix)
+        env:
+          IS_PRERELEASE: ${{ inputs.target == 'all-staging' || contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next') }}
         run: |
-          ARGS="--out-dir .release-artifacts"
-          if [ "${{ inputs.target }}" = "all-staging" ] || contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next'); then
-            ARGS="$ARGS --pre-release"
+          ARGS=(--out-dir .release-artifacts)
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            ARGS+=(--pre-release)
           fi
-          node scripts/build-vscode-extension.mjs $ARGS
+          node scripts/build-vscode-extension.mjs "${ARGS[@]}"
 
       - name: Upload release tarballs & VSIX artifact
         uses: actions/upload-artifact@v7
@@ -113,11 +117,13 @@ jobs:
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_STAGING_REGISTRY: ${{ inputs.staging_registry }}
+          INPUT_NPM_TAG: ${{ inputs.npm_tag }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          ARGS="--staging --scope @sea-fr --skip-build"
-          if [ -n "${{ inputs.npm_tag }}" ]; then ARGS="$ARGS --tag ${{ inputs.npm_tag }}"; fi
-          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
-          node scripts/publish-npm.mjs $ARGS
+          ARGS=(--staging --scope @sea-fr --skip-build)
+          if [ -n "$INPUT_NPM_TAG" ]; then ARGS+=(--tag "$INPUT_NPM_TAG"); fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          node scripts/publish-npm.mjs "${ARGS[@]}"
 
       - name: Publish @sea-fr/* to GitHub Packages
         if: |
@@ -125,13 +131,15 @@ jobs:
           startsWith(github.ref, 'refs/tags/v')
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_PRERELEASE: ${{ inputs.target == 'all-staging' || contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next') }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          ARGS="--packages --no-sync --skip-build"
-          if [ "${{ inputs.target }}" = "all-staging" ] || contains(github.ref, '-staging'); then
-            ARGS="$ARGS --prerelease --npm-tag staging"
+          ARGS=(--packages --no-sync --skip-build)
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            ARGS+=(--prerelease --npm-tag staging)
           fi
-          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
-          node scripts/publish-github.mjs $ARGS
+          if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          node scripts/publish-github.mjs "${ARGS[@]}"
 
       - name: Publish @sea-fr/* to Production npmjs.org
         if: |
@@ -140,11 +148,13 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          INPUT_NPM_TAG: ${{ inputs.npm_tag }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          ARGS="--prod --scope @sea-fr --skip-build --provenance"
-          if [ -n "${{ inputs.npm_tag }}" ]; then ARGS="$ARGS --tag ${{ inputs.npm_tag }}"; fi
-          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
-          node scripts/publish-npm.mjs $ARGS
+          ARGS=(--prod --scope @sea-fr --skip-build --provenance)
+          if [ -n "$INPUT_NPM_TAG" ]; then ARGS+=(--tag "$INPUT_NPM_TAG"); fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          node scripts/publish-npm.mjs "${ARGS[@]}"
 
       - name: Publish VS Code Extension to VS Code Marketplace
         if: |
@@ -152,13 +162,15 @@ jobs:
           startsWith(github.ref, 'refs/tags/v')
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          IS_PRERELEASE: ${{ inputs.target == 'all-staging' || contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next') }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          ARGS="--marketplace --skip-build --out-dir .release-artifacts"
-          if contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next'); then
-            ARGS="$ARGS --pre-release"
+          ARGS=(--marketplace --skip-build --out-dir .release-artifacts)
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            ARGS+=(--pre-release)
           fi
-          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
-          node scripts/publish-vscode.mjs $ARGS
+          if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          node scripts/publish-vscode.mjs "${ARGS[@]}"
 
       - name: Publish VS Code Extension to Open VSX Registry
         if: |
@@ -166,13 +178,15 @@ jobs:
           startsWith(github.ref, 'refs/tags/v')
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          IS_PRERELEASE: ${{ inputs.target == 'all-staging' || contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next') }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          ARGS="--ovsx --skip-build --out-dir .release-artifacts"
-          if contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next'); then
-            ARGS="$ARGS --pre-release"
+          ARGS=(--ovsx --skip-build --out-dir .release-artifacts)
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            ARGS+=(--pre-release)
           fi
-          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
-          node scripts/publish-vscode.mjs $ARGS
+          if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          node scripts/publish-vscode.mjs "${ARGS[@]}"
 
       - name: Create GitHub Release (tags)
         if: startsWith(github.ref, 'refs/tags/v') && inputs.dry_run != true
