@@ -2,7 +2,7 @@
   "name": "sea-vscode",
   "displayName": "Sea for Visual Studio Code",
   "description": "Official Visual Studio Code extension for Sea Single File Components (.sea) — syntax highlighting, LSP completions, hover docs, formatting, and diagnostics.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "sea-fr",
   "author": {
     "name": "Sea Framework Authors"

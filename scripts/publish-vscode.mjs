@@ -86,7 +86,7 @@ export async function publishVscodeExtension(rawOpts = {}) {
 
   let targetVsix = opts.vsixPath ? path.resolve(repoRoot, opts.vsixPath) : '';
   let extensionId = `${opts.publisher}.sea-vscode`;
-  let version = '0.1.0';
+  let version = '0.1.1';
 
   if (!opts.skipBuild || !targetVsix) {
     const built = await buildVscodeExtension({

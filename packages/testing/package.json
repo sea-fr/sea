@@ -1,6 +1,6 @@
 {
   "name": "@sea/testing",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Official testing utilities for Sea Framework components, fine-grained reactivity, SSR streaming, Selective Islands, routers, and SeaKit actions.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -19,7 +19,15 @@
   "type": "module",
   "sideEffects": false,
   "seaPlatform": "node",
-  "keywords": ["sea", "testing", "vitest", "dom", "ssr", "streaming", "islands"],
+  "keywords": [
+    "sea",
+    "testing",
+    "vitest",
+    "dom",
+    "ssr",
+    "streaming",
+    "islands"
+  ],
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -29,17 +37,21 @@
       "import": "./dist/index.mjs"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "dependencies": {
-    "@sea/compiler": "0.1.0",
-    "@sea/dom": "0.1.0",
-    "@sea/kit": "0.1.0",
-    "@sea/reactivity": "0.1.0",
-    "@sea/router": "0.1.0",
-    "@sea/runtime": "0.1.0",
-    "@sea/server": "0.1.0",
-    "@sea/shared": "0.1.0",
-    "@sea/types": "0.1.0"
+    "@sea/compiler": "0.1.1",
+    "@sea/dom": "0.1.1",
+    "@sea/kit": "0.1.1",
+    "@sea/reactivity": "0.1.1",
+    "@sea/router": "0.1.1",
+    "@sea/runtime": "0.1.1",
+    "@sea/server": "0.1.1",
+    "@sea/shared": "0.1.1",
+    "@sea/types": "0.1.1"
   },
   "peerDependencies": {
     "happy-dom": ">=15.0.0"

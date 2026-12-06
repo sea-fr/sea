@@ -1,6 +1,6 @@
 {
   "name": "@sea/shared",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shared utilities, HTML/SVG metadata, escaping helpers, and error types for the Sea framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -18,7 +18,13 @@
   },
   "type": "module",
   "sideEffects": false,
-  "keywords": ["sea", "framework", "shared", "html", "compiler"],
+  "keywords": [
+    "sea",
+    "framework",
+    "shared",
+    "html",
+    "compiler"
+  ],
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -28,7 +34,11 @@
       "import": "./dist/index.mjs"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",
     "typecheck": "tsc --noEmit",

@@ -1,6 +1,6 @@
 {
   "name": "@sea/runtime",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Public component runtime, mount/unmount lifecycle, and TypeScript primitive surface for the Sea framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -18,7 +18,13 @@
   },
   "type": "module",
   "sideEffects": false,
-  "keywords": ["sea", "runtime", "mount", "components", "reactivity"],
+  "keywords": [
+    "sea",
+    "runtime",
+    "mount",
+    "components",
+    "reactivity"
+  ],
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -32,12 +38,21 @@
       "import": "./dist/islands.mjs"
     }
   },
-  "seaSubpaths": [{ "name": "islands", "platform": "browser" }],
-  "files": ["dist", "README.md", "LICENSE"],
+  "seaSubpaths": [
+    {
+      "name": "islands",
+      "platform": "browser"
+    }
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "dependencies": {
-    "@sea/dom": "0.1.0",
-    "@sea/reactivity": "0.1.0",
-    "@sea/shared": "0.1.0"
+    "@sea/dom": "0.1.1",
+    "@sea/reactivity": "0.1.1",
+    "@sea/shared": "0.1.1"
   },
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",

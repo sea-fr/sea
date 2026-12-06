@@ -2,6 +2,22 @@
 
 All notable changes and architectural milestones in **Sea Framework** are documented in this file.
 
+## [0.1.1] — 2026-12-06
+
+### Project Initializer (`create-sea` / `@sea-fr/create`) & Scope Auto-Detection (`@sea/create`, `@sea/cli`)
+- Added dedicated `@sea/create` workspace package (`packages/create/`) published to npm as both `@sea-fr/create` and the unscoped `create-sea` initializer alias (`npm create sea@latest` / `npm create @sea-fr@latest`).
+- Added `--scope <scope>` CLI flag and automatic package scope detection (`detectCliPackageScope()`) in `@sea/cli`'s `sea create`, automatically resolving `@sea-fr/*` dependencies, `prettier-plugin-sea` -> `@sea-fr/prettier-plugin-sea`, `@sea-fr/types`, and `@sea-fr/vite-plugin` so `npm install` succeeds cleanly with zero 404 errors.
+
+### Vite 8 Native Config Loader Compatibility (`@sea/vite-plugin`)
+- Updated internal relative module imports across `packages/vite-plugin/src/` (`index.ts`, `dev-ssr.ts`, `guard.ts`) with explicit `.ts` extensions and configured `"allowImportingTsExtensions": true` + `"moduleResolution": "bundler"` so Vite 8 `configLoader: 'native'` loads without fallback warnings.
+
+### GitHub Releases & Automated Changelog Publishing (`scripts/publish-github.mjs`, `.github/workflows/publish.yml`)
+- Added `extractChangelogNotes()` and CLI flags (`--extract-notes`, `--notes-out`, `--notes-file`) to `scripts/publish-github.mjs` to extract the matching release version section from `CHANGELOG.md` and populate GitHub Release notes automatically (creating or `PATCH`-updating existing releases alongside `.tgz`, `.vsix`, `.vsix.sha256`, `SHA256SUMS.txt`, and `release-manifest.json`).
+- Enhanced `.github/workflows/publish.yml` with `github-release` dispatch target support, optional `release_tag` input, safe environment variable passing inside bash steps, and automatic GitHub Release creation with extracted `CHANGELOG.md` notes for both tag pushes (`v*`) and `workflow_dispatch` releases.
+
+### README Status Badges & Documentation Alignment (`README.md`, `https://sea.web.id`)
+- Added live CI build status, `@sea-fr/runtime` npm version, MIT license, and `@sea-fr` scope badges to `README.md`, and aligned canonical documentation links to `https://sea.web.id`.
+
 ## [0.1.0] — Initial Workspace Release & Core Feature Suite
 
 ### Standard Schema Server Action Validation (`@sea/kit`, `@sea/server/kit`)

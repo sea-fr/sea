@@ -1,6 +1,6 @@
 {
   "name": "@sea/create",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Project initializer for Sea Framework (`npm create sea@latest` / `npm create @sea-fr@latest`).",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -19,7 +19,15 @@
   "type": "module",
   "sideEffects": false,
   "seaPlatform": "node",
-  "keywords": ["sea", "create-sea", "scaffold", "starter", "cli", "vite", "sea-fr"],
+  "keywords": [
+    "sea",
+    "create-sea",
+    "scaffold",
+    "starter",
+    "cli",
+    "vite",
+    "sea-fr"
+  ],
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -33,9 +41,13 @@
       "import": "./dist/index.mjs"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "dependencies": {
-    "@sea/cli": "0.1.0"
+    "@sea/cli": "0.1.1"
   },
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",

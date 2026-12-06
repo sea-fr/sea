@@ -1,6 +1,6 @@
 {
   "name": "@sea/types",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "TypeScript helper types and ambient .sea Single File Component declarations for the Sea framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -18,7 +18,12 @@
   },
   "type": "module",
   "sideEffects": false,
-  "keywords": ["sea", "typescript", "types", "sfc"],
+  "keywords": [
+    "sea",
+    "typescript",
+    "types",
+    "sfc"
+  ],
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -34,7 +39,11 @@
       "types": "./dist/sfc.d.ts"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",
     "typecheck": "tsc --noEmit",

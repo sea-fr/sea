@@ -1,6 +1,6 @@
 {
   "name": "@sea/reactivity",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-DOM fine-grained pull-push reactive signal engine for the Sea framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -18,7 +18,13 @@
   },
   "type": "module",
   "sideEffects": false,
-  "keywords": ["sea", "reactivity", "signals", "fine-grained", "state"],
+  "keywords": [
+    "sea",
+    "reactivity",
+    "signals",
+    "fine-grained",
+    "state"
+  ],
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -28,9 +34,13 @@
       "import": "./dist/index.mjs"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "dependencies": {
-    "@sea/shared": "0.1.0"
+    "@sea/shared": "0.1.1"
   },
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",

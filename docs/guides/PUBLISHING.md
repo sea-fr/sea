@@ -120,9 +120,12 @@ NPM_TOKEN=<token> npm run publish:npm:staging
 # Production npm publish (@sea-fr/*, dist-tag: latest)
 NPM_TOKEN=<token> npm run publish:npm
 
-# Publish @sea-fr/* to GitHub Packages + GitHub Release on sea-fr/sea
+# Publish @sea-fr/* to GitHub Packages + GitHub Release on sea-fr/sea (auto-extracts CHANGELOG.md notes)
 npm run publish:github:dry-run
 GITHUB_TOKEN=<token> npm run publish:github
+
+# Extract matching CHANGELOG.md section into .release-artifacts/RELEASE_NOTES.md for any version/tag
+node scripts/publish-github.mjs --extract-notes --tag v0.1.1 --notes-out .release-artifacts/RELEASE_NOTES.md
 ```
 
 ---

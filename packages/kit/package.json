@@ -1,6 +1,6 @@
 {
   "name": "@sea/kit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Full-stack SeaKit runtime, HTTP handler, SSG prerender crawler, and official deployment adapters (Node, Static, Bun, Deno, Cloudflare, Vercel, Netlify, Auto).",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -18,7 +18,15 @@
   },
   "type": "module",
   "sideEffects": false,
-  "keywords": ["sea", "seakit", "fullstack", "ssr", "ssg", "edge", "adapters"],
+  "keywords": [
+    "sea",
+    "seakit",
+    "fullstack",
+    "ssr",
+    "ssg",
+    "edge",
+    "adapters"
+  ],
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -66,21 +74,52 @@
   },
   "seaPlatform": "node",
   "seaSubpaths": [
-    { "name": "edge", "platform": "neutral" },
-    { "name": "adapter-node", "platform": "node" },
-    { "name": "adapter-static", "platform": "node" },
-    { "name": "adapter-bun", "platform": "node" },
-    { "name": "adapter-deno", "platform": "node" },
-    { "name": "adapter-cloudflare", "platform": "node" },
-    { "name": "adapter-vercel", "platform": "node" },
-    { "name": "adapter-netlify", "platform": "node" },
-    { "name": "adapter-auto", "platform": "node" }
+    {
+      "name": "edge",
+      "platform": "neutral"
+    },
+    {
+      "name": "adapter-node",
+      "platform": "node"
+    },
+    {
+      "name": "adapter-static",
+      "platform": "node"
+    },
+    {
+      "name": "adapter-bun",
+      "platform": "node"
+    },
+    {
+      "name": "adapter-deno",
+      "platform": "node"
+    },
+    {
+      "name": "adapter-cloudflare",
+      "platform": "node"
+    },
+    {
+      "name": "adapter-vercel",
+      "platform": "node"
+    },
+    {
+      "name": "adapter-netlify",
+      "platform": "node"
+    },
+    {
+      "name": "adapter-auto",
+      "platform": "node"
+    }
   ],
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "dependencies": {
-    "@sea/router": "0.1.0",
-    "@sea/server": "0.1.0",
-    "@sea/shared": "0.1.0"
+    "@sea/router": "0.1.1",
+    "@sea/server": "0.1.1",
+    "@sea/shared": "0.1.1"
   },
   "peerDependencies": {
     "esbuild": ">=0.20.0"

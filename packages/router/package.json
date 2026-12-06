@@ -1,6 +1,6 @@
 {
   "name": "@sea/router",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Optional hybrid convention-based (file-based) and declarative TypeScript router for the Sea framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -18,7 +18,14 @@
   },
   "type": "module",
   "sideEffects": false,
-  "keywords": ["sea", "router", "file-based-routing", "spa", "ssr", "typescript"],
+  "keywords": [
+    "sea",
+    "router",
+    "file-based-routing",
+    "spa",
+    "ssr",
+    "typescript"
+  ],
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -54,16 +61,22 @@
       "platform": "neutral"
     }
   ],
-  "seaExternals": ["@sea/router"],
-  "files": ["dist", "README.md", "LICENSE"],
+  "seaExternals": [
+    "@sea/router"
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "dependencies": {
-    "@sea/shared": "0.1.0"
+    "@sea/shared": "0.1.1"
   },
   "peerDependencies": {
-    "@sea/dom": "0.1.0",
-    "@sea/reactivity": "0.1.0",
-    "@sea/runtime": "0.1.0",
-    "@sea/server": "0.1.0"
+    "@sea/dom": "0.1.1",
+    "@sea/reactivity": "0.1.1",
+    "@sea/runtime": "0.1.1",
+    "@sea/server": "0.1.1"
   },
   "peerDependenciesMeta": {
     "@sea/server": {

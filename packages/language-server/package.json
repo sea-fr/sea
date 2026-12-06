@@ -1,6 +1,6 @@
 {
   "name": "@sea/language-server",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Language Server Protocol (LSP) for Sea Single-File Components (.sea), providing diagnostics, completions, hover, formatting, and document symbols.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -19,7 +19,15 @@
   "type": "module",
   "sideEffects": false,
   "seaPlatform": "node",
-  "keywords": ["sea", "lsp", "language-server", "editor", "vscode", "diagnostics", "completion"],
+  "keywords": [
+    "sea",
+    "lsp",
+    "language-server",
+    "editor",
+    "vscode",
+    "diagnostics",
+    "completion"
+  ],
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -33,11 +41,15 @@
       "import": "./dist/index.mjs"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "dependencies": {
-    "@sea/compiler": "0.1.0",
-    "@sea/shared": "0.1.0",
-    "prettier-plugin-sea": "0.1.0"
+    "@sea/compiler": "0.1.1",
+    "@sea/shared": "0.1.1",
+    "prettier-plugin-sea": "0.1.1"
   },
   "peerDependencies": {
     "prettier": "^3.0.0",

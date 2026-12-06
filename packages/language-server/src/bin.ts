@@ -3,7 +3,7 @@ import { createSeaLanguageServer } from './server';
 const args = process.argv.slice(2);
 
 if (args.includes('--version') || args.includes('-v')) {
-  console.log('sea-language-server v0.1.0');
+  console.log('sea-language-server v0.1.1');
   process.exit(0);
 }
 

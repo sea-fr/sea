@@ -1,7 +1,7 @@
 {
   "name": "sea-example-counter",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite --port 3000",
@@ -9,12 +9,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@sea-fr/reactivity": "^0.1.0",
-    "@sea-fr/runtime": "^0.1.0"
+    "@sea-fr/reactivity": "^0.1.1",
+    "@sea-fr/runtime": "^0.1.1"
   },
   "devDependencies": {
-    "@sea-fr/compiler": "^0.1.0",
-    "@sea-fr/vite-plugin": "^0.1.0",
+    "@sea-fr/compiler": "^0.1.1",
+    "@sea-fr/vite-plugin": "^0.1.1",
     "vite": "^8.3.0"
   }
 }

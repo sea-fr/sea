@@ -25,7 +25,13 @@ import {
   stagePackages,
   transformPackageName,
 } from '../scripts/prepare-publish.mjs';
-import { parseGitHubArgs } from '../scripts/publish-github.mjs';
+import {
+  extractChangelogNotes,
+  formatGitHubReleaseBody,
+  parseGitHubArgs,
+  publishToGitHub,
+  readWorkspaceVersion,
+} from '../scripts/publish-github.mjs';
 import { DEFAULT_NPM_SCOPE, parseNpmArgs } from '../scripts/publish-npm.mjs';
 import {
   parsePublicPublishArgs,
@@ -216,9 +222,10 @@ describe('Public Repository Sync & Release Publishing', () => {
   });
 
   it('stages @sea-fr manifests and rewrites compiled dist/ specifiers without mutating source packages', () => {
+    expect(readWorkspaceVersion()).toBe('0.1.1');
     expect(transformPackageName('@sea/compiler', '@sea-fr')).toBe('@sea-fr/compiler');
     expect(transformPackageName('prettier-plugin-sea', '@sea-fr')).toBe('@sea-fr/prettier-plugin-sea');
-    expect(formatPrereleaseVersion('0.1.0', 'staging.1')).toBe('0.1.0-staging.1');
+    expect(formatPrereleaseVersion('0.1.1', 'staging.1')).toBe('0.1.1-staging.1');
 
     const basePackages = collectWorkspacePackages();
     const { stagedMap, cleanup } = stagePackages(basePackages, {
@@ -235,14 +242,14 @@ describe('Public Repository Sync & Release Publishing', () => {
       const createAlias = stagedMap.get('create-sea');
       expect(cli).toBeDefined();
       expect(createScoped).toBeDefined();
-      expect(createScoped!.pkgJson.dependencies['@sea-fr/cli']).toBe('0.1.0-staging.1');
+      expect(createScoped!.pkgJson.dependencies['@sea-fr/cli']).toBe('0.1.1-staging.1');
       expect(createAlias).toBeDefined();
-      expect(createAlias!.pkgJson.dependencies['@sea-fr/cli']).toBe('0.1.0-staging.1');
+      expect(createAlias!.pkgJson.dependencies['@sea-fr/cli']).toBe('0.1.1-staging.1');
       expect(createAlias!.pkgJson.bin['create-sea']).toBe('./dist/bin.mjs');
-      expect(cli!.pkgJson.version).toBe('0.1.0-staging.1');
+      expect(cli!.pkgJson.version).toBe('0.1.1-staging.1');
       expect(cli!.pkgJson.publishConfig.registry).toBe('https://npm.pkg.github.com');
-      expect(cli!.pkgJson.dependencies['@sea-fr/compiler']).toBe('0.1.0-staging.1');
-      expect(cli!.pkgJson.dependencies['@sea-fr/prettier-plugin-sea']).toBe('0.1.0-staging.1');
+      expect(cli!.pkgJson.dependencies['@sea-fr/compiler']).toBe('0.1.1-staging.1');
+      expect(cli!.pkgJson.dependencies['@sea-fr/prettier-plugin-sea']).toBe('0.1.1-staging.1');
 
       // Compiled runtime dist files inside @sea-fr/* staging directories must rewrite @sea/* specifiers
       const stagedCliDist = path.join(cli!.pkgDir, 'dist', 'index.js');
@@ -262,7 +269,7 @@ describe('Public Repository Sync & Release Publishing', () => {
       // Source workspace package.json & dist untouched
       const sourceCli = basePackages.get('@sea/cli')!;
       expect(sourceCli.pkgJson.name).toBe('@sea/cli');
-      expect(sourceCli.pkgJson.version).toBe('0.1.0');
+      expect(sourceCli.pkgJson.version).toBe('0.1.1');
     } finally {
       cleanup();
     }
@@ -695,7 +702,7 @@ describe('Public Repository Sync & Release Publishing', () => {
     expect(sharedPlan?.scopedName).toBe('@sea-fr/shared');
     // Internal dependency propagation bumps @sea/compiler by patch cleanly
     expect(compilerPlan?.bump).toBe('patch');
-    expect(compilerPlan?.newVersion).toBe('0.1.1');
+    expect(compilerPlan?.newVersion).toBe('0.1.2');
 
     const applied = applyChangesetVersion({ rootDir: sandbox });
     expect(applied.releases.length).toBeGreaterThan(2);
@@ -707,7 +714,7 @@ describe('Public Repository Sync & Release Publishing', () => {
       fs.readFileSync(path.join(sandbox, 'packages/compiler/package.json'), 'utf8')
     );
     expect(updatedShared.version).toBe('0.2.0');
-    expect(updatedCompiler.version).toBe('0.1.1');
+    expect(updatedCompiler.version).toBe('0.1.2');
     expect(updatedCompiler.dependencies['@sea/shared']).toBe('0.2.0');
 
     // Consumed changeset markdown removed and changelogs updated
@@ -1089,8 +1096,61 @@ describe('Public Repository Sync & Release Publishing', () => {
       if (prevGhPat !== undefined) process.env.GH_PAT = prevGhPat;
     }
   }, 120_000);
+
+  it('extracts matching CHANGELOG sections and formats GitHub Release notes across stable & prerelease tags', async () => {
+    const v011 = extractChangelogNotes('v0.1.1');
+    expect(v011.found).toBe(true);
+    expect(v011.matchedVersion).toBe('0.1.1');
+    expect(v011.heading).toContain('0.1.1');
+    expect(v011.body).toContain('create-sea');
+    expect(v011.body).toContain('Vite 8 Native Config Loader');
+
+    const stagingMatch = extractChangelogNotes('v0.1.1-staging.1');
+    expect(stagingMatch.found).toBe(true);
+    expect(stagingMatch.matchedVersion).toBe('0.1.1');
+
+    const v010 = extractChangelogNotes('0.1.0');
+    expect(v010.found).toBe(true);
+    expect(v010.matchedVersion).toBe('0.1.0');
+    expect(v010.body).toContain('Standard Schema Server Action Validation');
+
+    const missing = extractChangelogNotes('9.9.9');
+    expect(missing.found).toBe(false);
+
+    const stableBody = formatGitHubReleaseBody({ tagName: 'v0.1.1', prerelease: false });
+    expect(stableBody).toContain('## Changelog (');
+    expect(stableBody).toContain('npm create sea@latest my-app');
+    expect(stableBody).toContain('npm install @sea-fr/runtime@0.1.1');
+
+    const preBody = formatGitHubReleaseBody({ tagName: 'v0.1.1-staging', prerelease: true });
+    expect(preBody).toContain('Pre-release:');
+    expect(preBody).toContain('@sea-fr/runtime@staging');
+
+    const parsedExtract = parseGitHubArgs([
+      '--extract-notes',
+      '--tag',
+      'v0.1.1',
+      '--notes-out',
+      '.release-artifacts/RELEASE_NOTES.md',
+    ]);
+    expect(parsedExtract.extractNotes).toBe(true);
+    expect(parsedExtract.tag).toBe('v0.1.1');
+    expect(parsedExtract.notesOut).toBe('.release-artifacts/RELEASE_NOTES.md');
+
+    const notesTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-gh-notes-'));
+    tempDirs.push(notesTmp);
+    const outFile = path.join(notesTmp, 'RELEASE_NOTES.md');
+    const extractResult = await publishToGitHub({
+      extractNotes: true,
+      tag: 'v0.1.1',
+      notesOut: outFile,
+    });
+    expect(extractResult.tag).toBe('v0.1.1');
+    expect(fs.readFileSync(outFile, 'utf8')).toContain('## Changelog (');
+
+    const workflowYaml = fs.readFileSync(path.resolve('.github/workflows/publish.yml'), 'utf8');
+    expect(workflowYaml).toContain('github-release');
+    expect(workflowYaml).toContain('release_tag');
+    expect(workflowYaml).toContain('body_path: .release-artifacts/RELEASE_NOTES.md');
+  });
 });
-
-
-
-

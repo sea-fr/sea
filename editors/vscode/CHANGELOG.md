@@ -2,6 +2,12 @@
 
 All notable changes to the **Sea for Visual Studio Code** (`sea-fr.sea-vscode`) extension will be documented in this file.
 
+## [0.1.1] - 2026-12-06
+
+### Changed
+- Synchronized bundled Sea Language Server (`@sea/language-server` v0.1.1), `@sea/compiler` v0.1.1, and `prettier-plugin-sea` v0.1.1 inside standalone `.vsix` releases.
+- Updated repository and documentation links to `https://sea.web.id` and integrated `.vsix` artifacts with automated GitHub Release changelog publishing.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added

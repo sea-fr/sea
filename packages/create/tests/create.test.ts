@@ -63,13 +63,13 @@ describe('@sea/create / create-sea / @sea-fr/create', () => {
     expect(logs.join('\n')).toContain('scope: @sea-fr');
 
     const pkg = JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8'));
-    expect(pkg.dependencies['@sea-fr/runtime']).toBe('^0.1.0');
-    expect(pkg.dependencies['@sea-fr/kit']).toBe('^0.1.0');
-    expect(pkg.dependencies['@sea-fr/router']).toBe('^0.1.0');
-    expect(pkg.devDependencies['@sea-fr/cli']).toBe('^0.1.0');
-    expect(pkg.devDependencies['@sea-fr/types']).toBe('^0.1.0');
-    expect(pkg.devDependencies['@sea-fr/vite-plugin']).toBe('^0.1.0');
-    expect(pkg.devDependencies['@sea-fr/prettier-plugin-sea']).toBe('^0.1.0');
+    expect(pkg.dependencies['@sea-fr/runtime']).toBe('^0.1.1');
+    expect(pkg.dependencies['@sea-fr/kit']).toBe('^0.1.1');
+    expect(pkg.dependencies['@sea-fr/router']).toBe('^0.1.1');
+    expect(pkg.devDependencies['@sea-fr/cli']).toBe('^0.1.1');
+    expect(pkg.devDependencies['@sea-fr/types']).toBe('^0.1.1');
+    expect(pkg.devDependencies['@sea-fr/vite-plugin']).toBe('^0.1.1');
+    expect(pkg.devDependencies['@sea-fr/prettier-plugin-sea']).toBe('^0.1.1');
     expect(pkg.devDependencies['prettier-plugin-sea']).toBeUndefined();
 
     const prettierrc = JSON.parse(fs.readFileSync(path.join(projectDir, '.prettierrc'), 'utf8'));
@@ -125,7 +125,7 @@ describe('@sea/create / create-sea / @sea-fr/create', () => {
       expect(scaffoldOutput).toContain('scope: @sea-fr');
 
       const appPkg = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8'));
-      expect(appPkg.dependencies['@sea-fr/runtime']).toBe('^0.1.0');
+      expect(appPkg.dependencies['@sea-fr/runtime']).toBe('^0.1.1');
       expect(appPkg.dependencies['@sea/runtime']).toBeUndefined();
 
       // Run staged @sea-fr/cli `check --tsc` and `build` against the staged @sea-fr/* packages

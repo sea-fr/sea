@@ -422,10 +422,10 @@ let count=state(0)
       expect(logs.join('\n')).toContain('scope: @sea-fr');
 
       const pkg = JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8'));
-      expect(pkg.devDependencies['@sea-fr/cli']).toBe('^0.1.0');
-      expect(pkg.devDependencies['@sea-fr/types']).toBe('^0.1.0');
-      expect(pkg.devDependencies['@sea-fr/vite-plugin']).toBe('^0.1.0');
-      expect(pkg.devDependencies['@sea-fr/prettier-plugin-sea']).toBe('^0.1.0');
+      expect(pkg.devDependencies['@sea-fr/cli']).toBe('^0.1.1');
+      expect(pkg.devDependencies['@sea-fr/types']).toBe('^0.1.1');
+      expect(pkg.devDependencies['@sea-fr/vite-plugin']).toBe('^0.1.1');
+      expect(pkg.devDependencies['@sea-fr/prettier-plugin-sea']).toBe('^0.1.1');
       expect(pkg.devDependencies['prettier-plugin-sea']).toBeUndefined();
       expect(Object.keys(pkg.dependencies).some((d) => d.startsWith('@sea/'))).toBe(false);
 

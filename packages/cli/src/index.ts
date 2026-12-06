@@ -85,7 +85,7 @@ export interface CliIo {
   prompt?: (question: string) => Promise<string>;
 }
 
-const HELP_TEXT = `Sea Framework CLI v0.1.0
+const HELP_TEXT = `Sea Framework CLI v0.1.1
 
 Usage:
   sea <command> [target] [options]
@@ -359,7 +359,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
   }
 
   if (args.command === 'version') {
-    log('0.1.0');
+    log('0.1.1');
     return 0;
   }
 

@@ -1,6 +1,6 @@
 {
   "name": "@sea/vite-plugin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Official Vite plugin for compiling Sea .sea Single File Components with virtual CSS modules and HMR.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -19,7 +19,13 @@
   "type": "module",
   "sideEffects": false,
   "seaPlatform": "node",
-  "keywords": ["sea", "vite", "vite-plugin", "sfc", "hmr"],
+  "keywords": [
+    "sea",
+    "vite",
+    "vite-plugin",
+    "sfc",
+    "hmr"
+  ],
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -29,16 +35,20 @@
       "import": "./dist/index.mjs"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "dependencies": {
-    "@sea/compiler": "0.1.0",
-    "@sea/shared": "0.1.0",
+    "@sea/compiler": "0.1.1",
+    "@sea/shared": "0.1.1",
     "magic-string": "^1.4.5"
   },
   "peerDependencies": {
-    "@sea/kit": "0.1.0",
-    "@sea/router": "0.1.0",
-    "@sea/server": "0.1.0",
+    "@sea/kit": "0.1.1",
+    "@sea/router": "0.1.1",
+    "@sea/server": "0.1.1",
     "vite": "^6.0.0 || ^7.0.0 || ^8.0.0"
   },
   "peerDependenciesMeta": {
