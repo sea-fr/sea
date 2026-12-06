@@ -1062,10 +1062,14 @@ describe('Public Repository Sync & Release Publishing', () => {
     const prevNodeAuth = process.env.NODE_AUTH_TOKEN;
     const prevGh = process.env.GITHUB_TOKEN;
     const prevGhPat = process.env.GH_PAT;
+    const prevGhToken = process.env.GH_TOKEN;
+    const prevOidcReqUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
     delete process.env.NPM_TOKEN;
     delete process.env.NODE_AUTH_TOKEN;
     delete process.env.GITHUB_TOKEN;
     delete process.env.GH_PAT;
+    delete process.env.GH_TOKEN;
+    delete process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
 
     try {
       await expect(
@@ -1098,6 +1102,8 @@ describe('Public Repository Sync & Release Publishing', () => {
       if (prevNodeAuth !== undefined) process.env.NODE_AUTH_TOKEN = prevNodeAuth;
       if (prevGh !== undefined) process.env.GITHUB_TOKEN = prevGh;
       if (prevGhPat !== undefined) process.env.GH_PAT = prevGhPat;
+      if (prevGhToken !== undefined) process.env.GH_TOKEN = prevGhToken;
+      if (prevOidcReqUrl !== undefined) process.env.ACTIONS_ID_TOKEN_REQUEST_URL = prevOidcReqUrl;
     }
   }, 120_000);
 
