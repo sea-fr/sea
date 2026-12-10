@@ -1,6 +1,6 @@
 {
   "name": "@sea/dom",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Direct fine-grained DOM operations, keyed LIS list reconciliation, and component mounting primitives for the Sea framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -59,8 +59,8 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/reactivity": "0.1.1",
-    "@sea/shared": "0.1.1"
+    "@sea/reactivity": "0.1.2",
+    "@sea/shared": "0.1.2"
   },
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",

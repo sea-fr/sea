@@ -22,6 +22,7 @@ import {
   buildNpmPublishArgs,
   collectWorkspacePackages,
   formatPrereleaseVersion,
+  isPackageVersionPublished,
   PACKAGE_ORDER,
   parseArgs as parsePrepareArgs,
   stagePackages,
@@ -228,10 +229,10 @@ describe('Public Repository Sync & Release Publishing', () => {
   });
 
   it('stages @sea-fr manifests and rewrites compiled dist/ specifiers without mutating source packages', () => {
-    expect(readWorkspaceVersion()).toBe('0.1.1');
+    expect(readWorkspaceVersion()).toBe('0.1.2');
     expect(transformPackageName('@sea/compiler', '@sea-fr')).toBe('@sea-fr/compiler');
     expect(transformPackageName('prettier-plugin-sea', '@sea-fr')).toBe('@sea-fr/prettier-plugin-sea');
-    expect(formatPrereleaseVersion('0.1.1', 'staging.1')).toBe('0.1.1-staging.1');
+    expect(formatPrereleaseVersion('0.1.2', 'staging.1')).toBe('0.1.2-staging.1');
 
     const basePackages = collectWorkspacePackages();
     const { stagedMap, cleanup } = stagePackages(basePackages, {
@@ -248,14 +249,14 @@ describe('Public Repository Sync & Release Publishing', () => {
       const createAlias = stagedMap.get('create-sea');
       expect(cli).toBeDefined();
       expect(createScoped).toBeDefined();
-      expect(createScoped!.pkgJson.dependencies['@sea-fr/cli']).toBe('0.1.1-staging.1');
+      expect(createScoped!.pkgJson.dependencies['@sea-fr/cli']).toBe('0.1.2-staging.1');
       expect(createAlias).toBeDefined();
-      expect(createAlias!.pkgJson.dependencies['@sea-fr/cli']).toBe('0.1.1-staging.1');
+      expect(createAlias!.pkgJson.dependencies['@sea-fr/cli']).toBe('0.1.2-staging.1');
       expect(createAlias!.pkgJson.bin['create-sea']).toBe('./dist/bin.mjs');
-      expect(cli!.pkgJson.version).toBe('0.1.1-staging.1');
+      expect(cli!.pkgJson.version).toBe('0.1.2-staging.1');
       expect(cli!.pkgJson.publishConfig.registry).toBe('https://npm.pkg.github.com');
-      expect(cli!.pkgJson.dependencies['@sea-fr/compiler']).toBe('0.1.1-staging.1');
-      expect(cli!.pkgJson.dependencies['@sea-fr/prettier-plugin-sea']).toBe('0.1.1-staging.1');
+      expect(cli!.pkgJson.dependencies['@sea-fr/compiler']).toBe('0.1.2-staging.1');
+      expect(cli!.pkgJson.dependencies['@sea-fr/prettier-plugin-sea']).toBe('0.1.2-staging.1');
 
       // Compiled runtime dist files inside @sea-fr/* staging directories must rewrite @sea/* specifiers
       const stagedCliDist = path.join(cli!.pkgDir, 'dist', 'index.js');
@@ -275,7 +276,7 @@ describe('Public Repository Sync & Release Publishing', () => {
       // Source workspace package.json & dist untouched
       const sourceCli = basePackages.get('@sea/cli')!;
       expect(sourceCli.pkgJson.name).toBe('@sea/cli');
-      expect(sourceCli.pkgJson.version).toBe('0.1.1');
+      expect(sourceCli.pkgJson.version).toBe('0.1.2');
     } finally {
       cleanup();
     }
@@ -708,7 +709,7 @@ describe('Public Repository Sync & Release Publishing', () => {
     expect(sharedPlan?.scopedName).toBe('@sea-fr/shared');
     // Internal dependency propagation bumps @sea/compiler by patch cleanly
     expect(compilerPlan?.bump).toBe('patch');
-    expect(compilerPlan?.newVersion).toBe('0.1.2');
+    expect(compilerPlan?.newVersion).toBe('0.1.3');
 
     const applied = applyChangesetVersion({ rootDir: sandbox });
     expect(applied.releases.length).toBeGreaterThan(2);
@@ -720,7 +721,7 @@ describe('Public Repository Sync & Release Publishing', () => {
       fs.readFileSync(path.join(sandbox, 'packages/compiler/package.json'), 'utf8')
     );
     expect(updatedShared.version).toBe('0.2.0');
-    expect(updatedCompiler.version).toBe('0.1.2');
+    expect(updatedCompiler.version).toBe('0.1.3');
     expect(updatedCompiler.dependencies['@sea/shared']).toBe('0.2.0');
 
     // Consumed changeset markdown removed and changelogs updated
@@ -1110,6 +1111,19 @@ describe('Public Repository Sync & Release Publishing', () => {
   }, 120_000);
 
   it('extracts matching CHANGELOG sections and formats GitHub Release notes across stable & prerelease tags', async () => {
+    const v012 = extractChangelogNotes('v0.1.2');
+    expect(v012.found).toBe(true);
+    expect(v012.matchedVersion).toBe('0.1.2');
+    expect(v012.heading).toContain('0.1.2');
+    expect(v012.body).toContain('await parent()');
+    expect(v012.body).toContain('use:enhance');
+    expect(v012.body).toContain('@sea/icons');
+    expect(v012.body).toContain('sea-check');
+
+    const v012Staging = extractChangelogNotes('v0.1.2-staging.1');
+    expect(v012Staging.found).toBe(true);
+    expect(v012Staging.matchedVersion).toBe('0.1.2');
+
     const v011 = extractChangelogNotes('v0.1.1');
     expect(v011.found).toBe(true);
     expect(v011.matchedVersion).toBe('0.1.1');
@@ -1129,24 +1143,24 @@ describe('Public Repository Sync & Release Publishing', () => {
     const missing = extractChangelogNotes('9.9.9');
     expect(missing.found).toBe(false);
 
-    const stableBody = formatGitHubReleaseBody({ tagName: 'v0.1.1', prerelease: false });
+    const stableBody = formatGitHubReleaseBody({ tagName: 'v0.1.2', prerelease: false });
     expect(stableBody).toContain('## Changelog (');
     expect(stableBody).toContain('npm create sea@latest my-app');
-    expect(stableBody).toContain('npm install @sea-fr/runtime@0.1.1');
+    expect(stableBody).toContain('npm install @sea-fr/runtime@0.1.2');
 
-    const preBody = formatGitHubReleaseBody({ tagName: 'v0.1.1-staging', prerelease: true });
+    const preBody = formatGitHubReleaseBody({ tagName: 'v0.1.2-staging', prerelease: true });
     expect(preBody).toContain('Pre-release:');
     expect(preBody).toContain('@sea-fr/runtime@staging');
 
     const parsedExtract = parseGitHubArgs([
       '--extract-notes',
       '--tag',
-      'v0.1.1',
+      'v0.1.2',
       '--notes-out',
       '.release-artifacts/RELEASE_NOTES.md',
     ]);
     expect(parsedExtract.extractNotes).toBe(true);
-    expect(parsedExtract.tag).toBe('v0.1.1');
+    expect(parsedExtract.tag).toBe('v0.1.2');
     expect(parsedExtract.notesOut).toBe('.release-artifacts/RELEASE_NOTES.md');
 
     const notesTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-gh-notes-'));
@@ -1154,10 +1168,10 @@ describe('Public Repository Sync & Release Publishing', () => {
     const outFile = path.join(notesTmp, 'RELEASE_NOTES.md');
     const extractResult = await publishToGitHub({
       extractNotes: true,
-      tag: 'v0.1.1',
+      tag: 'v0.1.2',
       notesOut: outFile,
     });
-    expect(extractResult.tag).toBe('v0.1.1');
+    expect(extractResult.tag).toBe('v0.1.2');
     expect(fs.readFileSync(outFile, 'utf8')).toContain('## Changelog (');
 
     const workflowYaml = fs.readFileSync(path.resolve('.github/workflows/publish.yml'), 'utf8');
@@ -1167,9 +1181,14 @@ describe('Public Repository Sync & Release Publishing', () => {
     expect(workflowYaml).toContain('npm_otp');
     expect(workflowYaml).toContain('npm@^11.15.0');
     expect(workflowYaml).toContain('body_path: .release-artifacts/RELEASE_NOTES.md');
+    expect(workflowYaml).toContain('RESOLVED_STAGING_REG');
+    expect(workflowYaml).toContain('ARGS+=(--prerelease)');
 
     const npmDefaultStage = parseNpmArgs(['--prod']);
     expect(npmDefaultStage.stage).toBe(true);
+    expect(npmDefaultStage.allowExisting).toBe(false);
+    const npmAllowExisting = parseNpmArgs(['--prod', '--allow-existing']);
+    expect(npmAllowExisting.allowExisting).toBe(true);
     const npmDirectNoStage = parseNpmArgs(['--prod', '--no-stage']);
     expect(npmDirectNoStage.stage).toBe(false);
     const npmWithOtp = parseNpmArgs(['--prod', '--otp', '123456']);
@@ -1178,11 +1197,35 @@ describe('Public Repository Sync & Release Publishing', () => {
 
     const prepDefaultStage = parsePrepareArgs(['--publish']);
     expect(prepDefaultStage.stage).toBe(true);
+    expect(prepDefaultStage.allowExisting).toBe(false);
+    expect(parsePrepareArgs(['--publish', '--allow-existing']).allowExisting).toBe(true);
+    expect(parsePrepareArgs(['--publish', '--skip-published']).allowExisting).toBe(true);
     const prepNoStage = parsePrepareArgs(['--publish', '--no-stage']);
     expect(prepNoStage.stage).toBe(false);
     const prepWithOtp = parsePrepareArgs(['--publish', '--otp=654321']);
     expect(prepWithOtp.otp).toBe('654321');
     expect(prepWithOtp.stage).toBe(false);
+
+    expect(
+      isPackageVersionPublished(
+        '@sea-fr/types',
+        '0.1.2',
+        'https://registry.npmjs.org/',
+        process.env,
+        () => '0.1.2\n'
+      )
+    ).toBe(true);
+    expect(
+      isPackageVersionPublished(
+        '@sea-fr/types',
+        '0.1.2',
+        'https://registry.npmjs.org',
+        process.env,
+        () => {
+          throw new Error('404 Not Found');
+        }
+      )
+    ).toBe(false);
 
     const publicProdStage = parsePublicPublishArgs(['--prod']);
     expect(publicProdStage.stage).toBe(true);

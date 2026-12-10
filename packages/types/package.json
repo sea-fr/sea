@@ -1,6 +1,6 @@
 {
   "name": "@sea/types",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "TypeScript helper types and ambient .sea Single File Component declarations for the Sea framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",

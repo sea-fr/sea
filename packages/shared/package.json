@@ -1,6 +1,6 @@
 {
   "name": "@sea/shared",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Shared utilities, HTML/SVG metadata, escaping helpers, and error types for the Sea framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",

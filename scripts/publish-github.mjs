@@ -103,7 +103,7 @@ export function parseGitHubArgs(argv) {
 }
 
 export function readWorkspaceVersion(rootDir = repoRoot) {
-  let best = '0.1.1';
+  let best = '0.1.2';
   const compareSemver = (a, b) => {
     const pa = a.split('-')[0].split('.').map(Number);
     const pb = b.split('-')[0].split('.').map(Number);

@@ -35,6 +35,7 @@ export function parseArgs(argv) {
   let dryRun = false;
   let skipBuild = false;
   let provenance = false;
+  let allowExisting = false;
   let tag = 'latest';
   let registry = '';
   let scope = '';
@@ -52,6 +53,7 @@ export function parseArgs(argv) {
     else if (arg === '--dry-run') dryRun = true;
     else if (arg === '--skip-build') skipBuild = true;
     else if (arg === '--provenance') provenance = true;
+    else if (arg === '--allow-existing' || arg === '--skip-published') allowExisting = true;
     else if (arg === '--stage' || arg === '--staged') stageFlag = true;
     else if (arg === '--no-stage' || arg === '--no-staged') stageFlag = false;
     else if (arg === '--with-create-sea') createSeaAlias = true;
@@ -92,6 +94,7 @@ export function parseArgs(argv) {
     dryRun,
     skipBuild,
     provenance,
+    allowExisting,
     stage,
     tag,
     registry,
@@ -479,6 +482,39 @@ function readNpmVersion(npmCmd) {
   }
 }
 
+/**
+ * @param {string} pkgName
+ * @param {string} version
+ * @param {string} [registry]
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {(cmd: string, args: string[], opts?: Record<string, any>) => any} [execFn]
+ * @returns {boolean}
+ */
+export function isPackageVersionPublished(
+  pkgName,
+  version,
+  registry = 'https://registry.npmjs.org',
+  env = process.env,
+  execFn = execFileSync
+) {
+  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const resolvedRegistry = (registry || 'https://registry.npmjs.org').replace(/\/+$/, '');
+  try {
+    const out = execFn(
+      npmCmd,
+      ['view', `${pkgName}@${version}`, 'version', '--registry', resolvedRegistry],
+      {
+        env,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }
+    );
+    return String(out || '').trim() === String(version);
+  } catch {
+    return false;
+  }
+}
+
 function sha256File(filePath) {
   const hash = crypto.createHash('sha256');
   hash.update(fs.readFileSync(filePath));
@@ -639,8 +675,20 @@ export function runPreparePublish(opts) {
       }
 
       let stagedCount = 0;
+      let skippedCount = 0;
       withTempNpmrc({ registry: targetRegistry, token }, (env) => {
         for (const entry of packages.values()) {
+          if (
+            !opts.dryRun &&
+            isPackageVersionPublished(entry.pkgJson.name, entry.pkgJson.version, targetRegistry, env)
+          ) {
+            console.log(
+              `  [prepare-publish] Skipping ${entry.pkgJson.name}@${entry.pkgJson.version} (already published on ${targetRegistry}).`
+            );
+            skippedCount += 1;
+            continue;
+          }
+
           const runStageCmd = useStagedPublish && (!opts.dryRun || cliSupportsStage);
           const args = buildNpmPublishArgs({
             tag: opts.tag,
@@ -683,15 +731,24 @@ export function runPreparePublish(opts) {
         }
       });
 
+      if (!opts.dryRun && stagedCount === 0 && skippedCount > 0 && !opts.allowExisting) {
+        throw new Error(
+          `[prepare-publish] All ${skippedCount} package(s) are already published at their current version(s) on ${targetRegistry}. ` +
+            'Bump package versions before publishing (or pass --allow-existing to skip without failing).'
+        );
+      }
+
       if (useStagedPublish && !opts.dryRun) {
+        const skipNote = skippedCount > 0 ? ` (${skippedCount} already-published skipped)` : '';
         console.log(
-          `\n[prepare-publish] Staged ${stagedCount} package(s) in npm's staging queue (no 2FA needed during upload).\n` +
+          `\n[prepare-publish] Staged ${stagedCount} package(s) in npm's staging queue${skipNote} (no 2FA needed during upload).\n` +
             '  Next step — review & approve with 2FA to publish live:\n' +
             '    - Web UI (recommended for monorepos): https://www.npmjs.com -> Profile -> Staged Packages (approve all as a batch with 1x 2FA)\n' +
             '    - CLI: `npm stage list` then `npm stage approve <stage-id>`\n'
         );
       } else {
-        console.log('[prepare-publish] Publish complete.');
+        const skipNote = skippedCount > 0 ? ` (${stagedCount} published, ${skippedCount} already-published skipped)` : '';
+        console.log(`[prepare-publish] Publish complete${skipNote}.`);
       }
     }
 

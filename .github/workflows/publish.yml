@@ -193,6 +193,12 @@ jobs:
           else
             ARGS+=(--stage)
           fi
+          RESOLVED_STAGING_REG="${NPM_STAGING_REGISTRY:-https://registry.npmjs.org}"
+          RESOLVED_STAGING_REG="${RESOLVED_STAGING_REG%/}"
+          VER=$(node -e "const fs=require('fs');console.log(JSON.parse(fs.readFileSync('packages/runtime/package.json','utf8')).version)")
+          if [ "$RESOLVED_STAGING_REG" = "https://registry.npmjs.org" ] && [[ "$VER" != *-* ]]; then
+            ARGS+=(--prerelease)
+          fi
           if [ -n "$INPUT_NPM_TAG" ]; then ARGS+=(--tag "$INPUT_NPM_TAG"); fi
           if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
           node scripts/publish-npm.mjs "${ARGS[@]}"

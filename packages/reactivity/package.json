@@ -1,6 +1,6 @@
 {
   "name": "@sea/reactivity",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Zero-DOM fine-grained pull-push reactive signal engine for the Sea framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -40,7 +40,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/shared": "0.1.1"
+    "@sea/shared": "0.1.2"
   },
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",

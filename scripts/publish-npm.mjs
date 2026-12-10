@@ -28,6 +28,7 @@ export function parseNpmArgs(argv) {
   let skipBuild = false;
   let provenance = false;
   let fromChangeset = false;
+  let allowExisting = false;
   let otp = process.env.NPM_OTP || process.env.npm_config_otp || '';
   let otpFromCli = false;
   let stageFlag;
@@ -40,6 +41,7 @@ export function parseNpmArgs(argv) {
     else if (arg === '--skip-build') skipBuild = true;
     else if (arg === '--provenance') provenance = true;
     else if (arg === '--from-changeset') fromChangeset = true;
+    else if (arg === '--allow-existing' || arg === '--skip-published') allowExisting = true;
     else if (arg === '--stage' || arg === '--staged') stageFlag = true;
     else if (arg === '--no-stage' || arg === '--no-staged') stageFlag = false;
     else if (arg === '--tag' && argv[i + 1]) tag = argv[++i];
@@ -98,6 +100,7 @@ export function parseNpmArgs(argv) {
     dryRun,
     skipBuild,
     fromChangeset,
+    allowExisting,
     provenance: provenance || (!isStaging && process.env.GITHUB_ACTIONS === 'true'),
     otp: trimmedOtp,
   };
@@ -139,6 +142,7 @@ export function publishToNpm(rawOpts = {}) {
     dryRun: false,
     skipBuild: false,
     fromChangeset: false,
+    allowExisting: false,
     provenance: false,
     otp: process.env.NPM_OTP || process.env.npm_config_otp || '',
     ...rawOpts,
@@ -171,6 +175,7 @@ export function publishToNpm(rawOpts = {}) {
     dryRun: opts.dryRun,
     skipBuild: opts.skipBuild,
     provenance: opts.provenance,
+    allowExisting: opts.allowExisting,
     stage: opts.stage,
     tag: opts.tag,
     registry: opts.registry,

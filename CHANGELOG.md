@@ -2,7 +2,7 @@
 
 All notable changes and architectural milestones in **Sea Framework** are documented in this file.
 
-## [Unreleased]
+## [0.1.2] — 2026-12-10
 
 ### Cascading Layout Data Inheritance (`@sea/router`, `@sea/kit`, `@sea/server/kit`)
 - Added `await parent()` inside both server (`page.server.ts` / `layout.server.ts`) and client route loaders so nested layouts and child pages reuse parent-loaded session or tenant data without redundant queries.
@@ -29,8 +29,6 @@ All notable changes and architectural milestones in **Sea Framework** are docume
 - **Playground Bundle Reduction (-81%)**: Replaced wildcard `lucide-react` namespace import in `playground/src/sandbox.ts` with tree-shakeable named imports, trimming the production `sandbox` chunk from **1,094 KB (~281 KB gzip)** to **204 KB (~61 KB gzip)** with zero chunk-size warnings.
 - **Per-Group Documentation Lazy-Loading**: Split documentation loading via lightweight `src/data/docs-index.ts` (~14 KB metadata index + per-group dynamic `import()` chunks in `App.sea` and `DocsView.sea`) instead of bundling all ~330 KB upfront, with background full-index loading triggered only on search.
 - **Test Pipeline Throughput**: Tuned `vitest.config.ts` with `pool: 'threads'` and `isolate: false` alongside clean test teardown in `tests/website.test.ts` and normalized fetch assertions in `packages/router/tests/server-discovery.test.ts`.
-
-## [0.1.2] — 2026-12-06
 
 ### Standalone `sea-check` CLI & Extended Compiler/LSP Support (`@sea/cli`, `@sea/compiler`, `@sea/language-server`)
 - Wrapped `generateTypecheckModule` into a dedicated `sea-check` executable (plus `sea sea-check` subcommand) via `generateProjectTypecheckModules()` and `runSeaCheckCli()`, defaulting to full `.sea` SFC + TypeScript `tsc` validation for drop-in `"lint": "sea-check"` workflows (`--no-tsc`, `--strict`, `--emit-typecheck`, `--json`, `--quiet`).

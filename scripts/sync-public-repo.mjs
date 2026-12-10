@@ -137,7 +137,7 @@ export function buildPublicPackageJson(sourceRootPkg) {
   return {
     name: 'sea-framework',
     private: true,
-    version: '0.1.1',
+    version: '0.1.2',
     description:
       'Compiler-first, fine-grained reactive TypeScript UI & fullstack framework without a Virtual DOM.',
     license: 'MIT',

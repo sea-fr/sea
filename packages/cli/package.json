@@ -1,6 +1,6 @@
 {
   "name": "@sea/cli",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Command-line interface for Sea framework (dev, build, preview, check, format, lint, create).",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -47,12 +47,12 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/compiler": "0.1.1",
-    "@sea/kit": "0.1.1",
-    "@sea/router": "0.1.1",
-    "@sea/shared": "0.1.1",
-    "@sea/vite-plugin": "0.1.1",
-    "prettier-plugin-sea": "0.1.1"
+    "@sea/compiler": "0.1.2",
+    "@sea/kit": "0.1.2",
+    "@sea/router": "0.1.2",
+    "@sea/shared": "0.1.2",
+    "@sea/vite-plugin": "0.1.2",
+    "prettier-plugin-sea": "0.1.2"
   },
   "peerDependencies": {
     "prettier": "^3.0.0",

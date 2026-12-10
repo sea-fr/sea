@@ -1,6 +1,6 @@
 {
   "name": "@sea/devtools",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Interactive Signal Graph inspector, reactivity DAG visualizer, timeline profiler, and live state editor for Sea Framework.",
   "type": "module",
   "license": "MIT",
@@ -55,8 +55,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@sea/shared": "0.1.1",
-    "@sea/reactivity": "0.1.1"
+    "@sea/shared": "0.1.2",
+    "@sea/reactivity": "0.1.2"
   },
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",

@@ -1,6 +1,6 @@
 {
   "name": "@sea/kit",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Full-stack SeaKit runtime, HTTP handler, SSG prerender crawler, and official deployment adapters (Node, Static, Bun, Deno, Cloudflare, Vercel, Netlify, Auto).",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -117,9 +117,9 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/router": "0.1.1",
-    "@sea/server": "0.1.1",
-    "@sea/shared": "0.1.1"
+    "@sea/router": "0.1.2",
+    "@sea/server": "0.1.2",
+    "@sea/shared": "0.1.2"
   },
   "peerDependencies": {
     "esbuild": ">=0.20.0"

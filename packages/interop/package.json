@@ -1,6 +1,6 @@
 {
   "name": "@sea/interop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Optional Web Component publishing (defineSeaElement) and external framework/widget interoperability adapters for Sea.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -40,9 +40,9 @@
     "LICENSE"
   ],
   "peerDependencies": {
-    "@sea/dom": "0.1.1",
-    "@sea/reactivity": "0.1.1",
-    "@sea/runtime": "0.1.1"
+    "@sea/dom": "0.1.2",
+    "@sea/reactivity": "0.1.2",
+    "@sea/runtime": "0.1.2"
   },
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",
