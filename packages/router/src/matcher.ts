@@ -2,12 +2,14 @@ import { isSafeUrl } from '@sea/shared';
 import { SeaRouterError } from './errors';
 import type {
   CompiledRouteRecord,
+  ParamMatcher,
   RouteLocation,
   RouteManifest,
   RouteParams,
   RouteQuery,
   RouteSegment,
   RouteSegmentKind,
+  StandardParamSchemaLike,
 } from './types';
 
 export interface ParsedRoutePattern {
@@ -27,6 +29,15 @@ export interface RouteMatchResult {
 }
 
 const VALID_PARAM_NAME_RE = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/;
+const VALID_MATCHER_NAME_RE = /^[a-zA-Z_$][a-zA-Z0-9_$-]*$/;
+
+export const BUILTIN_PARAM_MATCHERS: Readonly<Record<string, RegExp>> = {
+  int: /^\d+$/,
+  uuid: /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i,
+  slug: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+  alpha: /^[a-zA-Z]+$/,
+  hex: /^[0-9a-fA-F]+$/,
+};
 
 function safeDecode(value: string): string {
   try {
@@ -42,8 +53,13 @@ function splitPathSegments(pathname: string): string[] {
   return trimmed.split('/').filter((seg) => seg.length > 0);
 }
 
+function splitParamMatcher(body: string): [string, string | undefined] {
+  const eq = body.indexOf('=');
+  return eq === -1 ? [body, undefined] : [body.slice(0, eq), body.slice(eq + 1)];
+}
+
 /**
- * Parses a normalized route path pattern such as `/`, `/about`, `/users/:id`,
+ * Parses a normalized route path pattern such as `/`, `/about`, `/users/:id`, `/users/:id=int`,
  * `/docs/*slug`, or `*` (not-found wildcard) into typed segments and specificity score.
  */
 export function parseRoutePath(rawPath: string): ParsedRoutePattern {
@@ -85,11 +101,12 @@ export function parseRoutePath(rawPath: string): ParsedRoutePattern {
     const raw = rawSegments[i]!;
     let kind: RouteSegmentKind = 'static';
     let name: string | undefined;
+    let matcher: string | undefined;
 
     if (raw.startsWith(':')) {
       kind = 'dynamic';
-      name = raw.slice(1);
-      if (!VALID_PARAM_NAME_RE.test(name)) {
+      [name, matcher] = splitParamMatcher(raw.slice(1));
+      if (!VALID_PARAM_NAME_RE.test(name) || (matcher !== undefined && !VALID_MATCHER_NAME_RE.test(matcher))) {
         throw new SeaRouterError(
           'INVALID_ROUTE_PATH',
           `Invalid dynamic segment "${raw}" in route path "${rawPath}".`
@@ -97,8 +114,9 @@ export function parseRoutePath(rawPath: string): ParsedRoutePattern {
       }
     } else if (raw.startsWith('*')) {
       kind = 'catch-all';
-      name = raw.length > 1 ? raw.slice(1) : 'slug';
-      if (!VALID_PARAM_NAME_RE.test(name)) {
+      const body = raw.length > 1 ? raw.slice(1) : 'slug';
+      [name, matcher] = body.startsWith('=') ? ['slug', body.slice(1)] : splitParamMatcher(body);
+      if (!VALID_PARAM_NAME_RE.test(name) || (matcher !== undefined && !VALID_MATCHER_NAME_RE.test(matcher))) {
         throw new SeaRouterError(
           'INVALID_ROUTE_PATH',
           `Invalid catch-all segment "${raw}" in route path "${rawPath}".`
@@ -113,11 +131,19 @@ export function parseRoutePath(rawPath: string): ParsedRoutePattern {
       isCatchAll = true;
     }
 
-    segments.push(name !== undefined ? { raw, kind, name } : { raw, kind });
+    segments.push(
+      name !== undefined
+        ? matcher !== undefined
+          ? { raw, kind, name, matcher }
+          : { raw, kind, name }
+        : { raw, kind }
+    );
   }
 
   const normalizedSegments = segments.map((seg) =>
-    seg.kind === 'catch-all' ? `*${seg.name}` : seg.raw
+    seg.kind === 'catch-all'
+      ? `*${seg.name}${seg.matcher ? `=${seg.matcher}` : ''}`
+      : seg.raw
   );
   const fullPath = `/${normalizedSegments.join('/')}`;
   const score = computeRouteScore(segments, false);
@@ -132,15 +158,10 @@ export function parseRoutePath(rawPath: string): ParsedRoutePattern {
   };
 }
 
-function segmentRank(kind: RouteSegmentKind): number {
-  switch (kind) {
-    case 'static':
-      return 3;
-    case 'dynamic':
-      return 2;
-    case 'catch-all':
-      return 1;
-  }
+function segmentRank(seg: RouteSegment): number {
+  if (seg.kind === 'static') return 5;
+  if (seg.kind === 'dynamic') return seg.matcher ? 4 : 3;
+  return seg.matcher ? 2 : 1;
 }
 
 /**
@@ -157,7 +178,7 @@ export function computeRouteScore(
   let score = 0;
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i]!;
-    const rank = segmentRank(seg.kind);
+    const rank = segmentRank(seg);
     const weight = Math.max(1, 100 - i);
     score += rank * 1000 * weight;
   }
@@ -166,7 +187,7 @@ export function computeRouteScore(
 
 /**
  * Deterministic comparator:
- * 1. Static > Dynamic > Catch-all > Not Found
+ * 1. Static > Matched Dynamic > Dynamic > Matched Catch-all > Catch-all > Not Found
  * 2. Segment-by-segment rank comparison (left to right)
  * 3. Non-catch-all routes beat catch-all routes at shared prefix
  * 4. Shorter specific static vs deeper routes, then lexicographical `fullPath` & `id`
@@ -186,7 +207,7 @@ export function compareRouteRecords(
   for (let i = 0; i < minLen; i++) {
     const segA = a.segments[i]!;
     const segB = b.segments[i]!;
-    const rankDiff = segmentRank(segB.kind) - segmentRank(segA.kind);
+    const rankDiff = segmentRank(segB) - segmentRank(segA);
     if (rankDiff !== 0) return rankDiff;
   }
 
@@ -349,7 +370,7 @@ export function buildPath(
 
     for (const seg of rawSegments) {
       if (seg.startsWith(':')) {
-        const key = seg.slice(1);
+        const [key] = splitParamMatcher(seg.slice(1));
         const val = params?.[key];
         if (val === undefined || val === '') {
           throw new SeaRouterError(
@@ -359,7 +380,9 @@ export function buildPath(
         }
         outSegments.push(encodeURIComponent(val));
       } else if (seg.startsWith('*')) {
-        const key = seg.length > 1 ? seg.slice(1) : 'slug';
+        const rawKey = seg.length > 1 ? seg.slice(1) : 'slug';
+        const [parsedKey] = splitParamMatcher(rawKey);
+        const key = parsedKey || 'slug';
         const val = params?.[key] ?? '';
         const cleaned = val.replace(/^\/+|\/+$/g, '');
         if (cleaned) {
@@ -421,16 +444,26 @@ const DEFAULT_NOT_FOUND_RECORD: CompiledRouteRecord = {
   meta: {},
 };
 
+interface CompiledDynamicEntry {
+  readonly record: CompiledRouteRecord;
+  readonly segmentMatchers: readonly (ParamMatcher | undefined)[];
+}
+
 /**
  * Builds a fast matcher from a validated `RouteManifest`:
  * - Pure static routes are indexed in an O(1) Map lookup.
- * - Dynamic and catch-all routes are scanned in deterministic priority order.
+ * - Dynamic and catch-all routes are scanned in deterministic priority order with pre-resolved param matchers.
+ * - Skips sorting overhead when `manifest.preSorted` is `true` (e.g. build-time precompiled manifests).
  */
 export function createRouteMatcher(manifest: RouteManifest): CompiledMatcher {
   const staticMap = new Map<string, CompiledRouteRecord>();
-  const dynamicRoutes: CompiledRouteRecord[] = [];
+  const dynamicRoutes: CompiledDynamicEntry[] = [];
 
-  const sorted = [...manifest.routes].sort(compareRouteRecords);
+  const sorted = manifest.preSorted
+    ? manifest.routes
+    : [...manifest.routes].sort(compareRouteRecords);
+
+  const customMatchers = manifest.paramMatchers;
   for (const record of sorted) {
     if (record.isNotFound) continue;
     const isPureStatic = record.segments.every((seg) => seg.kind === 'static');
@@ -439,7 +472,12 @@ export function createRouteMatcher(manifest: RouteManifest): CompiledMatcher {
         staticMap.set(record.fullPath, record);
       }
     } else {
-      dynamicRoutes.push(record);
+      const segmentMatchers = record.segments.map((seg) =>
+        seg.matcher
+          ? (customMatchers?.[seg.matcher] ?? BUILTIN_PARAM_MATCHERS[seg.matcher])
+          : undefined
+      );
+      dynamicRoutes.push({ record, segmentMatchers });
     }
   }
 
@@ -463,11 +501,17 @@ export function createRouteMatcher(manifest: RouteManifest): CompiledMatcher {
       // 2. Dynamic & catch-all matching in deterministic sorted order
       const incomingSegments = splitPathSegments(location.pathname);
 
-      for (const record of dynamicRoutes) {
-        const matchedParams = matchRecordSegments(record.segments, incomingSegments);
+      for (let rIdx = 0; rIdx < dynamicRoutes.length; rIdx++) {
+        const entry = dynamicRoutes[rIdx]!;
+        const matchedParams = matchRecordSegments(
+          entry.record.segments,
+          incomingSegments,
+          entry.segmentMatchers,
+          customMatchers
+        );
         if (matchedParams !== null) {
           return {
-            route: record,
+            route: entry.record,
             location,
             params: matchedParams,
             isNotFound: false,
@@ -486,9 +530,26 @@ export function createRouteMatcher(manifest: RouteManifest): CompiledMatcher {
   };
 }
 
+function runParamMatcher(matcher: ParamMatcher | undefined, value: string): boolean {
+  if (!matcher) return false;
+  if (typeof matcher === 'function') return Boolean(matcher(value));
+  if (matcher instanceof RegExp) {
+    matcher.lastIndex = 0;
+    return matcher.test(value);
+  }
+  if (typeof matcher === 'object') {
+    if ('match' in matcher) return runParamMatcher(matcher.match, value);
+    const out = (matcher as StandardParamSchemaLike)['~standard']?.validate(value);
+    return Boolean(out && typeof out === 'object' && !('then' in out) && !out.issues?.length);
+  }
+  return false;
+}
+
 function matchRecordSegments(
   patternSegments: readonly RouteSegment[],
-  incomingSegments: readonly string[]
+  incomingSegments: readonly string[],
+  resolvedMatchers: readonly (ParamMatcher | undefined)[],
+  customMatchers?: Readonly<Record<string, ParamMatcher>>
 ): RouteParams | null {
   const params: RouteParams = {};
   const pLen = patternSegments.length;
@@ -498,6 +559,10 @@ function matchRecordSegments(
 
     if (pSeg.kind === 'catch-all') {
       const rest = incomingSegments.slice(i).map(safeDecode).join('/');
+      if (pSeg.matcher) {
+        const m = resolvedMatchers[i] ?? customMatchers?.[pSeg.matcher] ?? BUILTIN_PARAM_MATCHERS[pSeg.matcher];
+        if (!runParamMatcher(m, rest)) return null;
+      }
       if (pSeg.name) {
         params[pSeg.name] = rest;
       }
@@ -508,21 +573,19 @@ function matchRecordSegments(
       return null;
     }
 
-    const actual = incomingSegments[i]!;
+    const decoded = safeDecode(incomingSegments[i]!);
     if (pSeg.kind === 'static') {
-      if (safeDecode(actual) !== pSeg.raw) {
-        return null;
-      }
+      if (decoded !== pSeg.raw) return null;
     } else if (pSeg.kind === 'dynamic') {
+      if (pSeg.matcher) {
+        const m = resolvedMatchers[i] ?? customMatchers?.[pSeg.matcher] ?? BUILTIN_PARAM_MATCHERS[pSeg.matcher];
+        if (!runParamMatcher(m, decoded)) return null;
+      }
       if (pSeg.name) {
-        params[pSeg.name] = safeDecode(actual);
+        params[pSeg.name] = decoded;
       }
     }
   }
 
-  if (incomingSegments.length !== pLen) {
-    return null;
-  }
-
-  return params;
+  return incomingSegments.length === pLen ? params : null;
 }

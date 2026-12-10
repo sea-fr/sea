@@ -16,6 +16,7 @@ export {
   text,
   type AppLocals,
   type ClientHandleError,
+  type ClientHandleFetch,
   type ClientHooks,
   type CookieDeleteOptions,
   type CookieParseOptions,
@@ -24,6 +25,7 @@ export {
   type Handle,
   type HandleError,
   type HandleFetch,
+  type HookInit,
   type HttpErrorBody,
   type RequestEvent,
   type ResolveOptions,
@@ -47,7 +49,21 @@ export {
   type IsrInvalidationMode,
   type ServerInvalidateOptions,
   type ServerInvalidateTarget,
+  type ServerLoadEvent,
 } from '@sea/server/kit';
+export {
+  useParentData,
+  useRouteData,
+} from '@sea/router';
+export {
+  enhance,
+  type ActionResultHandlerArgs,
+  type EnhanceOptions,
+  type EnhanceParam,
+  type SubmitContext,
+  type SubmitFunction,
+  type SubmitResultCallback,
+} from '@sea/router/enhance';
 export {
   ssrIsland,
   serializeIslandProps,

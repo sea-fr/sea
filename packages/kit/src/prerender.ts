@@ -60,8 +60,11 @@ function buildPathFromParams(
 ): string {
   let out = pattern;
   for (const [k, v] of Object.entries(params)) {
-    out = out.replace(`:${k}`, encodeURIComponent(v));
-    out = out.replace(`*${k}`, v.split('/').map(encodeURIComponent).join('/'));
+    out = out.replace(new RegExp(`:${k}(?:=[a-zA-Z_$][a-zA-Z0-9_$-]*)?`, 'g'), encodeURIComponent(v));
+    out = out.replace(
+      new RegExp(`\\*${k}(?:=[a-zA-Z_$][a-zA-Z0-9_$-]*)?`, 'g'),
+      v.split('/').map(encodeURIComponent).join('/')
+    );
   }
   return out;
 }
@@ -134,9 +137,20 @@ export async function prerenderSite(
     let prerenderFlag: boolean | 'auto' | undefined = undefined;
     let routeMod: Awaited<ReturnType<NonNullable<ServerManifestRoute['loadServer']>>> | undefined;
 
+    if (route.layoutServerChain && route.layoutServerChain.length > 0) {
+      for (const lse of route.layoutServerChain) {
+        const lMod = await lse.load();
+        if (lMod.prerender !== undefined) {
+          prerenderFlag = lMod.prerender;
+        }
+      }
+    }
+
     if (route.loadServer) {
       routeMod = await route.loadServer();
-      prerenderFlag = routeMod.prerender;
+      if (routeMod.prerender !== undefined) {
+        prerenderFlag = routeMod.prerender;
+      }
     }
 
     if (route.meta && typeof route.meta.prerender !== 'undefined' && prerenderFlag === undefined) {

@@ -160,7 +160,7 @@ describe('Phase 8 — Performance & Benchmark Verification', { timeout: 60000 },
       expect(dom!.gzipBytes).toBeLessThan(10.2 * 1024);       // < 10.2 KB (includes awaitBlock, portal, transitions, two-way bindings, actions & Image/Picture)
       expect(runtime!.gzipBytes).toBeLessThan(1.5 * 1024);    // < 1.5 KB
       expect(server!.gzipBytes).toBeLessThan(4.6 * 1024);     // < 4.6 KB (includes ssrAwait, ssrPortal, bindableProp, class/style & ssrImage/ssrPicture)
-      expect(router!.gzipBytes).toBeLessThan(13.5 * 1024);    // < 13.5 KB (includes Await, /__data.json, ActionResultEnvelope, depends & invalidate)
+      expect(router!.gzipBytes).toBeLessThan(14.5 * 1024);    // < 14.5 KB (includes Await, /__data.json, ActionResultEnvelope, depends/invalidate, paramMatchers & client hooks)
 
       // Standalone Hello World app must be under 3.0 KB gzip (zero router overhead!)
       expect(helloWorldApp.gzipBytes).toBeLessThan(3.0 * 1024);

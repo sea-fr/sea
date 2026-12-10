@@ -212,6 +212,43 @@ export async function buildFullstackProject(
   const loadedMod = await import(`${pathToFileURL(builtManifestPath).href}?t=${Date.now()}`);
   const serverManifest: ServerManifest = loadedMod.serverManifest ?? loadedMod.default;
 
+  const staticManifestPath = path.join(serverDir, 'routes.manifest.json');
+  if (!fs.existsSync(staticManifestPath)) {
+    const staticPayload = {
+      version: serverManifest.version,
+      base: serverManifest.base,
+      preSorted: true,
+      zeroFs: true,
+      staticRoutes: Object.fromEntries(
+        serverManifest.routes
+          .filter((r) => !r.isNotFound && r.segments.every((s) => s.kind === 'static'))
+          .map((r) => [r.fullPath, r.id])
+      ),
+      routes: serverManifest.routes.map((r) => ({
+        id: r.id,
+        fullPath: r.fullPath,
+        segments: r.segments,
+        score: r.score,
+        isIndex: r.isIndex,
+        isCatchAll: r.isCatchAll,
+        hasServerLoader: Boolean(r.hasServerLoader),
+        layoutCount: r.layoutChain.length,
+      })),
+      endpoints: serverManifest.endpoints.map((ep) => ({
+        id: ep.id,
+        fullPath: ep.fullPath,
+        segments: ep.segments,
+        score: ep.score,
+        isCatchAll: ep.isCatchAll,
+        kind: ep.kind,
+      })),
+      paramMatchers: Object.keys(serverManifest.paramMatchers ?? {}).sort(),
+      hasNotFound: Boolean(serverManifest.notFound),
+      hasHooksServer: Boolean(serverManifest.loadHooksServer),
+    };
+    fs.writeFileSync(staticManifestPath, JSON.stringify(staticPayload, null, 2) + '\n', 'utf8');
+  }
+
   const { clientScript, clientStylesheets } = findClientEntryAssets(clientDir);
   const handler = createSeaHandler(serverManifest, {
     clientScript,

@@ -1,0 +1,74 @@
+{
+  "name": "@sea/icons",
+  "version": "0.1.1",
+  "description": "Lightweight reactive SVG icon primitives and official Lucide adapter for Sea Framework.",
+  "license": "MIT",
+  "author": "Sea Framework Authors",
+  "homepage": "https://github.com/sea-fr/sea/tree/main/packages/icons#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sea-fr/sea.git",
+    "directory": "packages/icons"
+  },
+  "bugs": {
+    "url": "https://github.com/sea-fr/sea/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "keywords": [
+    "sea",
+    "icons",
+    "svg",
+    "lucide",
+    "accessibility"
+  ],
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    },
+    "./lucide": {
+      "types": "./dist/lucide.d.ts",
+      "import": "./dist/lucide.mjs"
+    }
+  },
+  "seaPlatform": "neutral",
+  "seaSubpaths": [
+    {
+      "name": "lucide",
+      "platform": "neutral"
+    }
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@sea/dom": "0.1.1",
+    "@sea/reactivity": "0.1.1",
+    "@sea/shared": "0.1.1"
+  },
+  "peerDependencies": {
+    "lucide": ">=0.400.0"
+  },
+  "peerDependenciesMeta": {
+    "lucide": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

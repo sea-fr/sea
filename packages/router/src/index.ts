@@ -7,6 +7,7 @@ export {
 } from './contracts';
 
 export {
+  BUILTIN_PARAM_MATCHERS,
   applyBasePath,
   buildPath,
   compareRouteRecords,
@@ -61,6 +62,8 @@ export {
   runWithRouter,
   setActiveRouter,
   submit,
+  useParentData,
+  useRouteData,
 } from './engine';
 
 export {
@@ -114,6 +117,8 @@ export {
   type LinkProps,
   type MatchedRoute,
   type NavigateOptions,
+  type ParamMatcher,
+  type ParamMatcherFn,
   type ResolvedRouteComponents,
   type RouteComponentEntry,
   type RouteDefinition,
@@ -134,6 +139,7 @@ export {
   type RouteSegment,
   type RouteSegmentKind,
   type Router,
+  type RouterClientHooks,
   type RouterHydrationState,
   type RouterOptions,
   type RouterViewProps,
@@ -141,6 +147,7 @@ export {
   type ScrollRestorationMode,
   type SeaRouteMap,
   type SerializedRouterError,
+  type StandardParamSchemaLike,
   type SubmitOptions,
 } from './types';
 

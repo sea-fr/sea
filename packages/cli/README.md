@@ -28,6 +28,7 @@ npx @sea-fr/cli create my-app
 | `sea build [root]` | Build SPA or fullstack SeaKit app (`--adapter auto\|node\|cloudflare\|vercel`) |
 | `sea preview [root]` | Preview production build locally |
 | `sea check [root]` | Compile `.sea` files and optionally run `tsc --noEmit` (`--tsc`, `--strict`) |
+| `sea-check [root]` | Standalone binary wrapping `generateTypecheckModule` + `tsc` (`--no-tsc`, `--emit-typecheck`, `--strict`, `--json`) — ideal for `"lint": "sea-check"` |
 | `sea format [root]` | Format `.sea` components via `prettier-plugin-sea` (`--check`) |
 | `sea lint [root]` | Combined `.sea` diagnostics + Prettier check (`--fix`, `--tsc`) |
 

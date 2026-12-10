@@ -19,6 +19,7 @@ import {
   injectStyle,
   insertText,
   listen,
+  delegate,
   mergeProps,
   mountComponent,
   portal,
@@ -32,6 +33,7 @@ import {
   setSpread,
   setStyle,
   setText,
+  syncDelegatedRoots,
   template,
   toggleClass,
   useAction,
@@ -98,6 +100,33 @@ describe('@sea/dom primitives', () => {
       expect(onClick).toHaveBeenCalledTimes(1);
       dispose();
     });
+
+    // aria-* boolean attributes must serialize explicitly as "true" / "false", never empty string or removed on false
+    const toggleBtn = document.createElement('button');
+    const expanded = signal(false);
+    let ariaDispose!: () => void;
+    createRoot((d) => {
+      ariaDispose = d;
+      effect(() => {
+        setAttr(toggleBtn, 'aria-expanded', expanded.get());
+        setAttr(toggleBtn, 'aria-hidden', !expanded.get());
+      });
+    });
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(toggleBtn.getAttribute('aria-hidden')).toBe('true');
+
+    flushSync(() => expanded.set(true));
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(toggleBtn.getAttribute('aria-hidden')).toBe('false');
+
+    setAttr(toggleBtn, 'aria-expanded', null);
+    expect(toggleBtn.hasAttribute('aria-expanded')).toBe(false);
+    setAttr(toggleBtn, 'aria-checked', 'mixed');
+    expect(toggleBtn.getAttribute('aria-checked')).toBe('mixed');
+    setSpread(toggleBtn, { 'aria-disabled': false, 'aria-pressed': true });
+    expect(toggleBtn.getAttribute('aria-disabled')).toBe('false');
+    expect(toggleBtn.getAttribute('aria-pressed')).toBe('true');
+    ariaDispose();
   });
 
   it('attaches events with modifiers and removes listeners on cleanup', () => {
@@ -849,4 +878,245 @@ describe('@sea/dom primitives', () => {
     dispose();
     expect(destroyed).toBe(true);
   });
+
+  it('supports high-performance centralized event delegation and explicit delegate() helper', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    const clickedIds: number[] = [];
+    const rowCount = 50;
+
+    createRoot((dispose) => {
+      for (let i = 0; i < rowCount; i++) {
+        const btn = document.createElement('button');
+        btn.setAttribute('data-id', String(i));
+        listen(btn, 'click', () => {
+          clickedIds.push(i);
+        });
+        host.appendChild(btn);
+      }
+
+      const buttons = host.querySelectorAll('button');
+      expect(buttons.length).toBe(rowCount);
+
+      buttons[5]?.click();
+      buttons[42]?.click();
+      expect(clickedIds).toEqual([5, 42]);
+
+      dispose();
+      buttons[10]?.click();
+      expect(clickedIds).toEqual([5, 42]);
+    });
+
+    // Test explicit container delegation
+    const list = document.createElement('ul');
+    host.appendChild(list);
+
+    let delegatedPayload: string | null = null;
+    const cleanupDelegate = createRoot((d) => {
+      delegate(list, 'click', 'li[data-key]', (e, matched) => {
+        delegatedPayload = matched.getAttribute('data-key');
+      });
+      return d;
+    });
+
+    const li1 = document.createElement('li');
+    li1.setAttribute('data-key', 'item-alpha');
+    const span = document.createElement('span');
+    span.textContent = 'Alpha';
+    li1.appendChild(span);
+    list.appendChild(li1);
+
+    span.click();
+    expect(delegatedPayload).toBe('item-alpha');
+
+    cleanupDelegate();
+    host.remove();
+  });
+
+  it('supports eachBlock fast-paths: 1-arg renderItem, fast sole-child clear vs sibling preservation, unkeyed resize, and nested outros', async () => {
+    // 1. Sole-child fast clear + 1-arg renderItem + no-structural-change update
+    const soleUl = document.createElement('ul');
+    const soleAnchor = document.createComment('');
+    soleUl.appendChild(soleAnchor);
+
+    const keyedRows = signal([
+      { id: 1, label: 'One' },
+      { id: 2, label: 'Two' },
+      { id: 3, label: 'Three' },
+    ]);
+    const soleCleanups: number[] = [];
+
+    createRoot(() => {
+      eachBlock(
+        soleAnchor,
+        () => keyedRows.get(),
+        (item) => item.id,
+        (itemSig) => {
+          const li = document.createElement('li');
+          const id = itemSig.peek().id;
+          onCleanup(() => soleCleanups.push(id));
+          effect(() => {
+            li.textContent = itemSig.get().label;
+          });
+          return li;
+        }
+      );
+    });
+
+    const firstLi = soleUl.querySelector('li')!;
+    expect(Array.from(soleUl.querySelectorAll('li')).map((n) => n.textContent)).toEqual([
+      'One',
+      'Two',
+      'Three',
+    ]);
+
+    // Update label with same keys (hits prefix/no-structural-change fast-path)
+    flushSync(() => {
+      keyedRows.set([
+        { id: 1, label: 'One!' },
+        { id: 2, label: 'Two' },
+        { id: 3, label: 'Three' },
+      ]);
+    });
+    expect(soleUl.querySelector('li')).toBe(firstLi);
+    expect(firstLi.textContent).toBe('One!');
+
+    // Clear all -> triggers sole-child textContent = '' fast-path while disposing owners
+    flushSync(() => keyedRows.set([]));
+    expect(soleUl.querySelectorAll('li')).toHaveLength(0);
+    expect(soleCleanups.sort()).toEqual([1, 2, 3]);
+
+    // Repopulate after fast clear -> markers still intact
+    flushSync(() => keyedRows.set([{ id: 4, label: 'Four' }]));
+    expect(Array.from(soleUl.querySelectorAll('li')).map((n) => n.textContent)).toEqual(['Four']);
+
+    // 2. Clear when siblings surround eachBlock (must preserve header and footer)
+    const box = document.createElement('div');
+    const header = document.createElement('header');
+    header.textContent = 'HDR';
+    const footer = document.createElement('footer');
+    footer.textContent = 'FTR';
+    const midAnchor = document.createComment('');
+    box.append(header, midAnchor, footer);
+
+    const unkeyed = signal(['A', 'B', 'C']);
+    createRoot(() => {
+      eachBlock(
+        midAnchor,
+        () => unkeyed.get(),
+        null,
+        (itemSig) => {
+          const span = document.createElement('span');
+          effect(() => {
+            span.textContent = itemSig.get();
+          });
+          return span;
+        }
+      );
+    });
+    expect(box.textContent).toBe('HDRABCFTR');
+
+    // Unkeyed grow + shrink + clear
+    flushSync(() => unkeyed.set(['X', 'Y', 'Z', 'W']));
+    expect(box.textContent).toBe('HDRXYZWFTR');
+    flushSync(() => unkeyed.set(['P']));
+    expect(box.textContent).toBe('HDRPFTR');
+    flushSync(() => unkeyed.set([]));
+    expect(box.textContent).toBe('HDRFTR');
+    expect(box.firstChild).toBe(header);
+    expect(box.lastChild).toBe(footer);
+
+    // 3. Non-local outro inside nested ifBlock -> eachBlock still executes via linkTransitionOwnerChain
+    const nestedHost = document.createElement('div');
+    const ifAnchor = document.createComment('');
+    nestedHost.appendChild(ifAnchor);
+    const visible = signal(true);
+    const nestedEvents: string[] = [];
+
+    createRoot(() => {
+      ifBlock(ifAnchor, () => (visible.get() ? 0 : -1), [
+        () => {
+          const wrap = document.createElement('div');
+          const eAnchor = document.createComment('');
+          wrap.appendChild(eAnchor);
+          eachBlock(
+            eAnchor,
+            () => ['row-1'],
+            (x) => x,
+            (itemSig) => {
+              const p = document.createElement('p');
+              p.textContent = itemSig.peek();
+              p.addEventListener('outroend', () => nestedEvents.push('row-outroend'));
+              registerTransition(p, 'out', fade, () => ({ duration: 15 }));
+              return p;
+            }
+          );
+          return wrap;
+        },
+      ]);
+    });
+
+    flushSync(() => visible.set(false));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(nestedEvents).toContain('row-outroend');
+    expect(nestedHost.textContent).toBe('');
+  });
+
+  it('adopts cloned templates into active document and syncs delegated events for inert-doc nodes and ShadowRoots', () => {
+    const tmplFn = template('<button type="button"><span>Tap</span></button>');
+    const frag = tmplFn();
+    const btn = frag.firstElementChild as HTMLButtonElement;
+    expect(btn.ownerDocument).toBe(document);
+
+    const inertDoc = document.implementation.createHTMLDocument('inert');
+    Object.defineProperty(inertDoc, 'defaultView', { value: null, configurable: true });
+    const inertBtn = inertDoc.createElement('button');
+    const inertSpan = inertDoc.createElement('span');
+    inertBtn.appendChild(inertSpan);
+
+    let clicks = 0;
+    let dispose!: () => void;
+    createRoot((d) => {
+      dispose = d;
+      listen(inertBtn, 'click', () => {
+        clicks++;
+      });
+    });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    host.appendChild(inertBtn);
+    syncDelegatedRoots(host);
+
+    inertSpan.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    expect(clicks).toBe(1);
+
+    if (typeof host.attachShadow === 'function') {
+      const shadowHost = document.createElement('div');
+      document.body.appendChild(shadowHost);
+      const shadow = shadowHost.attachShadow({ mode: 'open' });
+      const shadowBtn = document.createElement('button');
+      let shadowClicks = 0;
+      createRoot((d) => {
+        const prevDispose = dispose;
+        dispose = () => {
+          d();
+          prevDispose();
+        };
+        listen(shadowBtn, 'click', () => {
+          shadowClicks++;
+        });
+      });
+      shadow.appendChild(shadowBtn);
+      syncDelegatedRoots(shadowBtn);
+      shadowBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+      expect(shadowClicks).toBe(1);
+      shadowHost.remove();
+    }
+
+    dispose();
+    host.remove();
+  });
 });
+

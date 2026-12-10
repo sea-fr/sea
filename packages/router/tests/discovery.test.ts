@@ -13,6 +13,7 @@ import {
   generateRouteManifestModule,
   generateRouteTypes,
   generateRouterVirtualModule,
+  generateStaticRouteManifestJson,
 } from '@sea/router/discovery';
 
 const tempDirs: string[] = [];
@@ -271,5 +272,93 @@ describe('@sea/router Phase 4 — File-Based Route Discovery & Typegen', () => {
     const res3 = discoverRoutes({ root });
     expect(res3).not.toBe(res1);
     expect(res3.routes.map((r) => r.fullPath)).toContain('/contact');
+  });
+
+  it('discovers src/params matchers, nested layout groups, and wires hooks.client.ts into virtual router', () => {
+    const { root } = makeTempPagesDir({
+      'layout.sea': '<template><slot /></template>',
+      '(auth)/layout.sea': '<template><div class="auth"><slot /></div></template>',
+      '(auth)/login.sea': '<template><h1>Login</h1></template>',
+      '(app)/layout.sea': '<template><div class="app"><slot /></div></template>',
+      '(app)/layout.server.ts': 'export async function load() { return { user: "Budi" }; }',
+      '(app)/(workspace)/layout.sea': '<template><section><slot /></section></template>',
+      '(app)/(workspace)/dashboard.sea': '<template><h1>Dash</h1></template>',
+      'users/[id=int].sea': '<template><h1>Numeric User</h1></template>',
+      'users/[slug].sea': '<template><h1>User Slug</h1></template>',
+      'invoices/[id=invoice].sea': '<template><h1>Invoice</h1></template>',
+    });
+
+    const paramsDir = path.join(root, 'src', 'params');
+    fs.mkdirSync(paramsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(paramsDir, 'invoice.ts'),
+      'export const match = (val: string) => /^INV-\\d+$/.test(val);',
+      'utf8'
+    );
+    const hooksClientFile = path.join(root, 'src', 'hooks.client.ts');
+    fs.writeFileSync(hooksClientFile, 'export const handleError = ({ message }) => ({ message });', 'utf8');
+
+    const discovered = discoverRoutes({ root });
+    expect(discovered.paramFiles).toEqual({
+      invoice: path.join(paramsDir, 'invoice.ts'),
+    });
+
+    // Sibling matched [id=int] and unconstrained [slug] coexist and [id=int] ranks higher
+    const paths = discovered.routes.map((r) => r.fullPath);
+    expect(paths.indexOf('/users/:id=int')).toBeLessThan(paths.indexOf('/users/:slug'));
+    expect(paths).toContain('/invoices/:id=invoice');
+
+    // Nested groups collapse cleanly without altering URL while keeping group layout hierarchy
+    const dash = discovered.routes.find((r) => r.fullPath === '/dashboard')!;
+    expect(dash.layoutFiles).toEqual([
+      path.join(root, 'src/pages/layout.sea'),
+      path.join(root, 'src/pages/(app)/layout.sea'),
+      path.join(root, 'src/pages/(app)/(workspace)/layout.sea'),
+    ]);
+    expect(dash.layoutServerFiles).toEqual([path.join(root, 'src/pages/(app)/layout.server.ts')]);
+
+    // Generated manifest emits paramMatchers import & export
+    const manifestCode = generateRouteManifestModule(discovered, { projectRoot: root });
+    expect(manifestCode).toContain('import * as __seaParam_invoice from "/src/params/invoice.ts"');
+    expect(manifestCode).toContain('"invoice": __seaParam_invoice.match ?? __seaParam_invoice.default');
+    expect(manifestCode).toContain('paramMatchers,');
+
+    // Virtual router imports hooks.client.ts when present
+    const virtualRouter = generateRouterVirtualModule({
+      projectRoot: root,
+      hooksClientFile,
+    });
+    expect(virtualRouter).toContain('import * as __seaHooksClient from "/src/hooks.client.ts"');
+    expect(virtualRouter).toContain('hooks: __seaHooksClient,');
+
+    // Unknown param matcher throws INVALID_ROUTE_CONVENTION
+    expect(() =>
+      discoverRoutes({
+        root,
+        files: ['orders/[id=missing_matcher].sea'],
+      })
+    ).toThrowError(/Unknown param matcher "=missing_matcher"/);
+  });
+
+  it('emits preSorted flag and deterministic Zero-FS routes.manifest.json table', () => {
+    const { root } = makeTempPagesDir({
+      'index.sea': '<template><h1>Home</h1></template>',
+      'pricing.sea': '<template><h1>Pricing</h1></template>',
+      'users/[id=int].sea': '<template><h1>User</h1></template>',
+      'api/health.ts': 'export const GET = async () => new Response("ok");',
+    });
+
+    const discovered = discoverRoutes({ root });
+    const manifestCode = generateRouteManifestModule(discovered, { projectRoot: root });
+    expect(manifestCode).toContain('preSorted: true,');
+
+    const staticJson = JSON.parse(generateStaticRouteManifestJson(discovered));
+    expect(staticJson.zeroFs).toBe(true);
+    expect(staticJson.preSorted).toBe(true);
+    expect(staticJson.staticRoutes['/']).toBeDefined();
+    expect(staticJson.staticRoutes['/pricing']).toBeDefined();
+    expect(staticJson.staticRoutes['/users/:id=int']).toBeUndefined();
+    expect(staticJson.endpoints).toHaveLength(1);
+    expect(staticJson.endpoints[0].fullPath).toBe('/api/health');
   });
 });

@@ -92,6 +92,14 @@ export function ssrAttr(name: string, value: unknown): string {
   if (name === 'style' && value && typeof value === 'object') {
     return ssrStyleAttr(value);
   }
+  if (name.toLowerCase().startsWith('aria-')) {
+    if (value === null || value === undefined) {
+      return '';
+    }
+    if (typeof value === 'boolean') {
+      return ` ${name}="${value ? 'true' : 'false'}"`;
+    }
+  }
   if (value === null || value === undefined || value === false) {
     return '';
   }

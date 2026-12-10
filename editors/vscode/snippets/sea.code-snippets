@@ -12,7 +12,7 @@
       "",
       "<template>",
       "  <div class=\"${1:p-4}\">",
-      "    <button :onclick=\"increment\" class=\"${2:px-4 py-2 bg-cyan-500 text-white rounded}\">",
+      "    <button onclick={increment} class=\"${2:px-4 py-2 bg-cyan-500 text-white rounded}\">",
       "      Count: {count}",
       "    </button>",
       "  </div>",
@@ -105,7 +105,7 @@
     "prefix": "sea-each",
     "body": [
       "{#each ${1:items} as ${2:item} (${2:item}.${3:id})}",
-      "  <div :key=\"${2:item}.${3:id}\">",
+      "  <div>",
       "    {${2:item}.${4:name}}",
       "  </div>",
       "{/each}"
@@ -135,10 +135,8 @@
   "Sea Island": {
     "prefix": "sea-island",
     "body": [
-      "<Island client:${1|load,idle,visible,media|}={${2}}>",
-      "  ${0}",
-      "</Island>"
+      "<${1:Counter} client:${2|load,idle,visible,media,only|} />"
     ],
-    "description": "Declare an interactive Island with selective hydration"
+    "description": "Declare an interactive Island component with selective hydration"
   }
 }

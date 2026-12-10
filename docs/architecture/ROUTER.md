@@ -18,30 +18,36 @@
 
 Both file-based discovery (`src/pages/**/*.sea`) and declarative `createRouter({ routes })` normalize into a deterministic `RouteManifest`:
 
-1. **`CompiledRouteRecord`**:
+1. **`RouteManifest`**:
+   - `routes`: deterministically ordered `CompiledRouteRecord[]`.
+   - `paramMatchers`: optional dictionary of custom `ParamMatcher` validators resolved from `src/params/*.ts` alongside `BUILTIN_PARAM_MATCHERS` (`int`, `uuid`, `slug`, `alpha`, `hex`).
+2. **`CompiledRouteRecord`**:
    - `id`: unique deterministic route identifier.
-   - `fullPath`: normalized path pattern (e.g., `/`, `/users/:id`, `/docs/*slug`).
-   - `segments`: parsed `RouteSegment[]` (`static` | `dynamic` | `catch-all`).
-   - `score`: deterministic priority score (**Static > Dynamic > Catch-all > Not Found**), independent of filesystem order.
-   - `layoutChain`: ordered array of layout components from outermost to innermost; rendered via Sea `<slot />` + `dynamicComponent` so shared layouts preserve state across child route transitions.
+   - `fullPath`: normalized path pattern (e.g., `/`, `/users/:id=int`, `/docs/*slug`).
+   - `segments`: parsed `RouteSegment[]` (`static` | `dynamic` | `catch-all`, with optional `matcher?: string`).
+   - `score`: deterministic priority score (**Static > Matched Dynamic > Dynamic > Matched Catch-all > Catch-all > Not Found**), independent of filesystem order.
+   - `layoutChain`: ordered array of layout components from outermost to innermost (including nested `(group)` layouts); rendered via Sea `<slot />` + `dynamicComponent` so shared layouts preserve state across child route transitions.
    - `guardChain`: ordered array of `RouteGuard` callbacks executed outer-to-inner before committing navigation.
    - `errorBoundary`: nearest `error.sea` / `error` fallback component.
-   - `component` & `loader`: sync or lazy-loaded page entry and optional `AbortSignal`-aware `RouteLoader`.
+   - `component` & `loader`: sync or lazy-loaded page entry and optional `AbortSignal`-aware `RouteLoader` (receiving `parent()`).
 
 ---
 
-## 3. File-Based Conventions (`src/pages`)
+## 3. File-Based Conventions (`src/pages` & `src/params`)
 
 | File Pattern | URL Path | Semantics |
 | :--- | :--- | :--- |
-| `index.sea` | `/` (or `/dir`) | Directory index route |
-| `about.sea` | `/about` | Static route |
-| `[id].sea` | `/:id` | Dynamic route parameter (`params('id')`) |
-| `[...slug].sea` | `/*slug` | Catch-all final segment (`params('slug')`) |
-| `(group)/...` | *(omitted from URL)* | Organization & scoped layout/error grouping only |
-| `layout.sea` | *(wrapper)* | Persistent layout wrapping sibling & nested routes via `<slot />` |
-| `error.sea` | *(boundary)* | Nearest error boundary fallback for route subtree |
-| `not-found.sea` | *(404)* | Closest Not Found page |
+| `src/pages/index.sea` | `/` (or `/dir`) | Directory index route |
+| `src/pages/about.sea` | `/about` | Static route |
+| `src/pages/[id].sea` | `/:id` | Dynamic route parameter (`params('id')`) |
+| `src/pages/[id=int].sea` | `/:id=int` | Matched dynamic parameter (`int`, `uuid`, `slug`, `alpha`, `hex`, or `src/params/<name>.ts`) |
+| `src/pages/[...slug=alpha].sea` | `/*slug=alpha` | Catch-all final segment with optional matcher (`params('slug')`) |
+| `src/pages/(group)/...` | *(omitted from URL)* | Nested layout/error isolation without changing URL segments |
+| `src/pages/**/layout.sea` | *(wrapper)* | Persistent layout wrapping sibling & nested routes via `<slot />` |
+| `src/pages/**/error.sea` | *(boundary)* | Nearest error boundary fallback for route subtree |
+| `src/pages/not-found.sea` | *(404)* | Closest Not Found page |
+| `src/params/<name>.ts` | *(validator)* | Custom param matcher (function, `RegExp`, `{ match }`, or Standard Schema v1) |
+| `src/hooks.client.ts` | *(lifecycle)* | Client router hooks (`init`, `handleFetch`, `handleError`) wired into `virtual:sea-router` |
 
 ---
 

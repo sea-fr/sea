@@ -142,7 +142,7 @@
         },
         {
           "name": "meta.block.end.sea",
-          "match": "({/)(if|each|await|key)(})",
+          "match": "({/)(if|each|await)(})",
           "captures": {
             "1": { "name": "punctuation.definition.block.begin.sea" },
             "2": { "name": "keyword.control.sea" },
@@ -188,16 +188,6 @@
             "3": { "patterns": [{ "include": "source.ts" }] },
             "4": { "name": "punctuation.definition.block.end.sea" }
           }
-        },
-        {
-          "name": "meta.block.key.sea",
-          "match": "({#)(key)\\s+([^}]+)(})",
-          "captures": {
-            "1": { "name": "punctuation.definition.block.begin.sea" },
-            "2": { "name": "keyword.control.flow.sea" },
-            "3": { "patterns": [{ "include": "source.ts" }] },
-            "4": { "name": "punctuation.definition.block.end.sea" }
-          }
         }
       ]
     },
@@ -205,7 +195,7 @@
       "patterns": [
         {
           "name": "meta.special.html.sea",
-          "match": "({@)(html|debug)\\s+([^}]+)(})",
+          "match": "({@)(html|const)\\s+([^}]+)(})",
           "captures": {
             "1": { "name": "punctuation.definition.keyword.sea" },
             "2": { "name": "keyword.other.special-tag.sea" },
@@ -219,17 +209,16 @@
       "patterns": [
         {
           "name": "meta.directive.bind.sea",
-          "match": "(?:\\b(bind):([a-zA-Z0-9_-]+)|(:bind))(=(?:\"[^\"]*\"|'[^']*'|{[^}]+}))?",
+          "match": "\\b(bind):([a-zA-Z0-9_-]+)(=(?:\"[^\"]*\"|'[^']*'|{[^}]+}))?",
           "captures": {
             "1": { "name": "support.type.directive.sea" },
             "2": { "name": "entity.other.attribute-name.directive.sea" },
-            "3": { "name": "support.type.directive.sea" },
-            "4": { "patterns": [{ "include": "#attribute-value" }] }
+            "3": { "patterns": [{ "include": "#attribute-value" }] }
           }
         },
         {
           "name": "meta.directive.event.sea",
-          "match": "(?:\\b(on):([a-zA-Z0-9_-]+)|(:on[a-zA-Z0-9_-]+))(=(?:\"[^\"]*\"|'[^']*'|{[^}]+}))?",
+          "match": "\\b(?:(on):([a-zA-Z0-9_|.-]+)|(on[a-zA-Z][a-zA-Z0-9_-]*(?:\\|[a-zA-Z0-9_-]+)*))(=(?:\"[^\"]*\"|'[^']*'|{[^}]+}))?",
           "captures": {
             "1": { "name": "support.function.event.sea" },
             "2": { "name": "entity.other.attribute-name.event.sea" },
@@ -239,7 +228,7 @@
         },
         {
           "name": "meta.directive.class-style.sea",
-          "match": "(?:\\b(class|style|use|transition|in|out|animate):([a-zA-Z0-9_.-]+)|(:class|:style|:ref))(=(?:\"[^\"]*\"|'[^']*'|{[^}]+}))?",
+          "match": "(?:\\b(class|style|prop|use|transition|in|out|animate|client):([a-zA-Z0-9_|.-]+)|\\b(ref)\\b)(=(?:\"[^\"]*\"|'[^']*'|{[^}]+}))?",
           "captures": {
             "1": { "name": "support.type.directive.sea" },
             "2": { "name": "entity.other.attribute-name.modifier.sea" },

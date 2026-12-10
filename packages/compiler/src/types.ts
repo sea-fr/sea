@@ -335,12 +335,14 @@ export interface IfBranch {
 
 export interface IfBlockNode {
   kind: 'if';
+  namespace?: 'html' | 'svg';
   branches: IfBranch[];
   span: SourceSpan;
 }
 
 export interface EachBlockNode {
   kind: 'each';
+  namespace?: 'html' | 'svg';
   source: ExpressionInfo;
   item: string;
   index: string | null;
@@ -352,6 +354,7 @@ export interface EachBlockNode {
 
 export interface AwaitBlockNode {
   kind: 'await';
+  namespace?: 'html' | 'svg';
   expr: ExpressionInfo;
   pendingChildren: TemplateChild[] | null;
   thenVar: string | null;

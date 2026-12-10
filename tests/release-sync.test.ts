@@ -83,7 +83,8 @@ describe('Public Repository Sync & Release Publishing', () => {
     expect(result.remoteUrl).toBe(DEFAULT_REMOTE_URL);
     expect(DEFAULT_REMOTE_URL).toBe('https://github.com/sea-fr/sea.git');
     expect(result.packageCount).toBe(PACKAGE_ORDER.length);
-    expect(PACKAGE_ORDER.length).toBe(17);
+    expect(PACKAGE_ORDER.length).toBe(18);
+    expect(PACKAGE_ORDER).toContain('icons');
     expect(PACKAGE_ORDER).toContain('create');
 
     // Open-source, docs, and VS Code extension source assets present
@@ -240,7 +241,7 @@ describe('Public Repository Sync & Release Publishing', () => {
     });
 
     try {
-      expect(stagedMap.size).toBe(18);
+      expect(stagedMap.size).toBe(19);
       const cli = stagedMap.get('@sea-fr/cli');
       const createScoped = stagedMap.get('@sea-fr/create');
       const createAlias = stagedMap.get('create-sea');
@@ -1019,7 +1020,7 @@ describe('Public Repository Sync & Release Publishing', () => {
 
     expect(() => parsePublicPublishArgs(['--prod', '--tag', 'staging'])).toThrow(/Refusing --prod/);
 
-    // Dry-run dual publish across all 17 @sea-fr/* packages (plus create-sea on npm) without touching workspace files
+    // Dry-run dual publish across all 18 @sea-fr/* packages (plus create-sea on npm) without touching workspace files
     const artifactsOut = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-pub-public-'));
     tempDirs.push(artifactsOut);
 
@@ -1039,12 +1040,12 @@ describe('Public Repository Sync & Release Publishing', () => {
 
     expect(dryResult.repo).toBe('sea-fr/sea');
     expect(dryResult.scope).toBe('@sea-fr');
-    expect(dryResult.npmResults).toHaveLength(18);
+    expect(dryResult.npmResults).toHaveLength(19);
     expect(dryResult.npmResults![0].name).toMatch(/^@sea-fr\//);
     expect(dryResult.npmResults!.some((r: { name: string }) => r.name === '@sea-fr/create')).toBe(true);
     expect(dryResult.npmResults!.some((r: { name: string }) => r.name === 'create-sea')).toBe(true);
     expect(dryResult.githubResult?.syncResult).toBeNull();
-    expect(dryResult.githubResult?.publishedPackages).toHaveLength(17);
+    expect(dryResult.githubResult?.publishedPackages).toHaveLength(18);
     expect(dryResult.githubResult?.publishedPackages![0].name).toMatch(/^@sea-fr\//);
     expect(
       dryResult.githubResult?.publishedPackages!.some((r: { name: string }) => r.name === 'create-sea')

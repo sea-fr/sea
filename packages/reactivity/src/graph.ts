@@ -12,7 +12,13 @@ import {
 const CLEAN = 0;
 const CHECK = 1;
 const DIRTY = 2;
-type NodeState = typeof CLEAN | typeof CHECK | typeof DIRTY;
+const STATE_MASK = 0b11;
+
+const FLAG_COMPUTED = 1 << 2;
+const FLAG_INITIALIZED = 1 << 3;
+const FLAG_COMPUTING = 1 << 4;
+const FLAG_DISPOSED = 1 << 5;
+const FLAG_QUEUED = 1 << 6;
 
 const MAX_FLUSH_ITERATIONS = 100;
 
@@ -74,15 +80,15 @@ export interface SourceNode {
   version: number;
   lastSub: SubscriberNode | null;
   lastRunId: number;
+  state: number;
 }
 
 export interface SubscriberNode {
   id: number;
   name?: string;
-  kind: 'computed' | 'effect';
   deps: Link | null;
   depsTail: Link | null;
-  state: NodeState;
+  state: number;
   runId: number;
 }
 
@@ -97,22 +103,16 @@ interface Link {
 }
 
 export interface ComputedNode<T> extends SourceNode, SubscriberNode {
-  kind: 'computed';
   fn: () => T;
   owner: Owner | null;
   value: T;
-  initialized: boolean;
   equals: EqualsFn<T>;
-  computing: boolean;
 }
 
 export interface EffectNode extends SubscriberNode {
-  kind: 'effect';
   fn: () => EffectCleanup;
   owner: Owner;
   childScope: Owner | null;
-  disposed: boolean;
-  queued: boolean;
 }
 
 const SIGNAL_BRAND = Symbol('sea.signal');
@@ -219,24 +219,20 @@ function unlinkDeps(sub: SubscriberNode): void {
   }
 }
 
-function markNode(sub: SubscriberNode, state: NodeState): void {
-  if (sub.state < state) {
-    const wasClean = sub.state === CLEAN;
-    sub.state = state;
-    if (sub.kind === 'effect') {
-      const eff = sub as EffectNode;
-      if (wasClean && !eff.disposed) {
-        enqueueEffect(eff);
-      }
-    } else {
-      const comp = sub as ComputedNode<unknown>;
-      if (wasClean) {
-        let link = comp.subs;
+function markNode(sub: SubscriberNode, nextStatus: number): void {
+  const prevStatus = sub.state & STATE_MASK;
+  if (prevStatus < nextStatus) {
+    sub.state = (sub.state & ~STATE_MASK) | nextStatus;
+    if (sub.state & FLAG_COMPUTED) {
+      if (prevStatus === CLEAN) {
+        let link = (sub as ComputedNode<unknown>).subs;
         while (link) {
           markNode(link.sub, CHECK);
           link = link.nextSub;
         }
       }
+    } else if (prevStatus === CLEAN && !(sub.state & FLAG_DISPOSED)) {
+      enqueueEffect(sub as EffectNode);
     }
   }
 }
@@ -254,8 +250,8 @@ function notifySource(source: SourceNode): void {
 }
 
 function enqueueEffect(eff: EffectNode): void {
-  if (eff.queued || eff.disposed) return;
-  eff.queued = true;
+  if (eff.state & (FLAG_QUEUED | FLAG_DISPOSED)) return;
+  eff.state |= FLAG_QUEUED;
   pendingQueue.push(eff);
 }
 
@@ -267,41 +263,41 @@ function flushMicrotask(): void {
 }
 
 function isSubscriberDirty(sub: SubscriberNode): boolean {
-  if (sub.state === DIRTY) return true;
-  if (sub.state === CLEAN) return false;
+  const status = sub.state & STATE_MASK;
+  if (status === DIRTY) return true;
+  if (status === CLEAN) return false;
 
   let link = sub.deps;
   while (link) {
     const dep = link.source;
-    if ('kind' in dep && (dep as ComputedNode<unknown>).kind === 'computed') {
+    if (dep.state & FLAG_COMPUTED) {
       evaluateComputed(dep as ComputedNode<unknown>);
     }
     if (dep.version !== link.version) {
-      sub.state = DIRTY;
+      sub.state = (sub.state & ~STATE_MASK) | DIRTY;
       return true;
     }
     link = link.nextDep;
   }
 
-  sub.state = CLEAN;
+  sub.state &= ~STATE_MASK;
   return false;
 }
 
 function evaluateComputed<T>(node: ComputedNode<T>): void {
-  if (!node.initialized) {
-    node.state = DIRTY;
+  if (!(node.state & FLAG_INITIALIZED)) {
+    node.state = (node.state & ~STATE_MASK) | DIRTY;
   } else if (!isSubscriberDirty(node)) {
     return;
   }
 
-  if (node.computing) {
+  if (node.state & FLAG_COMPUTING) {
     throw new SeaReactiveCycleError(1, 'Cycle detected inside derive/computed evaluation');
   }
 
-  node.computing = true;
+  node.state = (node.state & ~STATE_MASK) | FLAG_COMPUTING;
   unlinkDeps(node);
   node.runId++;
-  node.state = CLEAN;
 
   const prevSub = activeSub;
   activeSub = node;
@@ -310,16 +306,16 @@ function evaluateComputed<T>(node: ComputedNode<T>): void {
   try {
     nextValue = node.owner ? runWithOwner(node.owner, node.fn) : node.fn();
   } catch (err) {
-    node.state = DIRTY;
+    node.state = (node.state & ~STATE_MASK) | DIRTY;
     throw err;
   } finally {
     activeSub = prevSub;
-    node.computing = false;
+    node.state &= ~FLAG_COMPUTING;
   }
 
-  if (!node.initialized) {
+  if (!(node.state & FLAG_INITIALIZED)) {
     node.value = nextValue;
-    node.initialized = true;
+    node.state |= FLAG_INITIALIZED;
     node.version++;
   } else if (!node.equals(node.value, nextValue)) {
     node.value = nextValue;
@@ -332,12 +328,12 @@ function evaluateComputed<T>(node: ComputedNode<T>): void {
 }
 
 function runEffect(eff: EffectNode): void {
-  if (eff.disposed || eff.owner.disposed) return;
+  if ((eff.state & FLAG_DISPOSED) || eff.owner.disposed) return;
 
   cleanupEffectScope(eff);
   unlinkDeps(eff);
   eff.runId++;
-  eff.state = CLEAN;
+  eff.state &= ~STATE_MASK;
 
   const scope = createOwner(eff.owner, false);
   eff.childScope = scope;
@@ -384,7 +380,7 @@ function drainQueue(): void {
         pendingQueue = [];
         for (let i = 0; i < remaining.length; i++) {
           const item = remaining[i];
-          if (item) item.queued = false;
+          if (item) item.state &= ~FLAG_QUEUED;
         }
         throw new SeaReactiveCycleError(MAX_FLUSH_ITERATIONS);
       }
@@ -395,8 +391,8 @@ function drainQueue(): void {
       for (let i = 0; i < batchList.length; i++) {
         const eff = batchList[i];
         if (!eff) continue;
-        eff.queued = false;
-        if (eff.disposed || eff.owner.disposed) continue;
+        eff.state &= ~FLAG_QUEUED;
+        if ((eff.state & FLAG_DISPOSED) || eff.owner.disposed) continue;
         try {
           if (isSubscriberDirty(eff)) {
             runEffect(eff);
@@ -431,6 +427,7 @@ export function signal<T>(
     version: 0,
     lastSub: null,
     lastRunId: 0,
+    state: CLEAN,
   };
 
   const sig: Signal<T> & { [SIGNAL_BRAND]: true } = {
@@ -470,18 +467,15 @@ export function computed<T>(
   const node: ComputedNode<T> = {
     id,
     name,
-    kind: 'computed',
     fn,
     owner,
     value: undefined as T,
-    initialized: false,
     equals,
-    computing: false,
     subs: null,
     subsTail: null,
     deps: null,
     depsTail: null,
-    state: DIRTY,
+    state: DIRTY | FLAG_COMPUTED,
     version: 0,
     runId: 0,
     lastSub: null,
@@ -520,12 +514,9 @@ export function effect(
   const eff: EffectNode = {
     id,
     name,
-    kind: 'effect',
     fn,
     owner,
     childScope: null,
-    disposed: false,
-    queued: false,
     deps: null,
     depsTail: null,
     state: DIRTY,
@@ -533,9 +524,8 @@ export function effect(
   };
 
   const dispose = (): void => {
-    if (eff.disposed) return;
-    eff.disposed = true;
-    eff.queued = false;
+    if (eff.state & FLAG_DISPOSED) return;
+    eff.state = (eff.state | FLAG_DISPOSED) & ~FLAG_QUEUED;
     cleanupEffectScope(eff);
     unlinkDeps(eff);
     if (devHook) devHook.onEffectDispose(id);

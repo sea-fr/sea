@@ -8,6 +8,40 @@ export interface RouteSegment {
   readonly raw: string;
   readonly kind: RouteSegmentKind;
   readonly name?: string;
+  readonly matcher?: string;
+}
+
+export type ParamMatcherFn = (value: string) => boolean;
+
+export interface StandardParamSchemaLike {
+  readonly '~standard': {
+    readonly validate: (
+      value: unknown
+    ) =>
+      | { readonly issues?: readonly unknown[] }
+      | Promise<{ readonly issues?: readonly unknown[] }>;
+  };
+}
+
+export type ParamMatcher =
+  | ParamMatcherFn
+  | RegExp
+  | StandardParamSchemaLike
+  | { readonly match: ParamMatcherFn | RegExp | StandardParamSchemaLike };
+
+export interface RouterClientHooks {
+  readonly init?: () => void | Promise<void>;
+  readonly handleError?: (input: {
+    error: unknown;
+    status: number;
+    message: string;
+    url?: URL;
+    routeId?: string | null;
+  }) => Record<string, unknown> | void | Promise<Record<string, unknown> | void>;
+  readonly handleFetch?: (input: {
+    request: Request;
+    fetch: typeof fetch;
+  }) => Response | Promise<Response>;
 }
 
 export type RouteParams = Record<string, string>;
@@ -31,6 +65,7 @@ export interface RouteLoaderArgs<
   readonly signal: AbortSignal;
   readonly routeId: string;
   readonly depends?: (tagOrUrl: string | URL) => void;
+  readonly parent?: () => Promise<Record<string, unknown>>;
 }
 
 export type InvalidateFilter =
@@ -142,8 +177,10 @@ export interface CompiledRouteRecord {
 export interface RouteManifest {
   readonly version: typeof ROUTE_MANIFEST_VERSION;
   readonly base: string;
+  readonly preSorted?: boolean;
   readonly routes: readonly CompiledRouteRecord[];
   readonly notFound?: CompiledRouteRecord;
+  readonly paramMatchers?: Readonly<Record<string, ParamMatcher>>;
 }
 
 export interface MatchedRoute<
@@ -246,6 +283,7 @@ export interface RouterOptions {
   readonly setAsActive?: boolean;
   readonly viewTransition?: boolean;
   readonly ssr?: boolean;
+  readonly hooks?: RouterClientHooks;
 }
 
 export interface CoreRouterOptions {
@@ -262,6 +300,7 @@ export interface CoreRouterOptions {
   readonly window?: Window;
   readonly setAsActive?: boolean;
   readonly viewTransition?: boolean;
+  readonly hooks?: RouterClientHooks;
 }
 
 export interface Router {

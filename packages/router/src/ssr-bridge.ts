@@ -11,28 +11,34 @@ export interface RouterSsrDelegate {
   ) => string;
 }
 
-const SSR_DELEGATE_SYMBOL = Symbol.for('@sea/router/ssrDelegate');
-const CANCELLED_ROUTERS_SYMBOL = Symbol.for('@sea/router/cancelledRouters');
+let ssrDelegateSym: symbol | undefined;
+let cancelledRoutersSym: symbol | undefined;
 
-type GlobalWithBridge = typeof globalThis & {
-  [SSR_DELEGATE_SYMBOL]?: RouterSsrDelegate | null;
-  [CANCELLED_ROUTERS_SYMBOL]?: WeakSet<object>;
-};
+function getSsrDelegateSymbol(): symbol {
+  return (ssrDelegateSym ??= Symbol.for('@sea/router/ssrDelegate'));
+}
+
+function getCancelledRoutersSymbol(): symbol {
+  return (cancelledRoutersSym ??= Symbol.for('@sea/router/cancelledRouters'));
+}
+
+type GlobalWithBridge = typeof globalThis & Record<symbol, unknown>;
 
 export function registerRouterSsrDelegate(delegate: RouterSsrDelegate | null): void {
-  (globalThis as GlobalWithBridge)[SSR_DELEGATE_SYMBOL] = delegate;
+  (globalThis as GlobalWithBridge)[getSsrDelegateSymbol()] = delegate;
 }
 
 export function getRouterSsrDelegate(): RouterSsrDelegate | null {
-  return (globalThis as GlobalWithBridge)[SSR_DELEGATE_SYMBOL] ?? null;
+  return ((globalThis as GlobalWithBridge)[getSsrDelegateSymbol()] as RouterSsrDelegate | null | undefined) ?? null;
 }
 
 function getCancelledSet(): WeakSet<object> {
   const g = globalThis as GlobalWithBridge;
-  let set = g[CANCELLED_ROUTERS_SYMBOL];
+  const sym = getCancelledRoutersSymbol();
+  let set = g[sym] as WeakSet<object> | undefined;
   if (!set) {
     set = new WeakSet<object>();
-    g[CANCELLED_ROUTERS_SYMBOL] = set;
+    g[sym] = set;
   }
   return set;
 }

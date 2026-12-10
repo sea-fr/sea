@@ -266,4 +266,29 @@ describe('Phase 5: Vite Plugin File-Based Routing, Lazy Chunks, Typegen & HMR', 
     nextRouter.dispose();
     router.dispose();
   });
+
+  it('wires src/params matchers and src/hooks.client.ts into virtual modules', async () => {
+    const root = createTempProject({
+      'src/pages/index.sea': '<template><h1>Home</h1></template>',
+      'src/pages/posts/[slug=slug].sea': '<template><h1>Post</h1></template>',
+      'src/pages/items/[code=customCode].sea': '<template><h1>Custom</h1></template>',
+      'src/params/customCode.ts': 'export const match = (v: string) => /^C-\\d+$/.test(v);',
+      'src/hooks.client.ts': 'export const handleError = ({ message }) => ({ message });',
+    });
+
+    const plugin = sea();
+    getHookFn<(c: ResolvedConfig) => void>(plugin.configResolved)({
+      command: 'serve',
+      root,
+    } as ResolvedConfig);
+
+    const load = getHookFn<(id: string) => Promise<string | null> | string | null>(plugin.load);
+    const routesCode = await load(RESOLVED_VIRTUAL_ROUTES_ID);
+    const routerCode = await load(RESOLVED_VIRTUAL_ROUTER_ID);
+
+    expect(routesCode).toContain('/src/params/customCode.ts');
+    expect(routesCode).toContain('"customCode": __seaParam_customCode.match ?? __seaParam_customCode.default');
+    expect(routerCode).toContain('import * as __seaHooksClient from "/src/hooks.client.ts"');
+    expect(routerCode).toContain('hooks: __seaHooksClient,');
+  });
 });

@@ -10,10 +10,12 @@ export interface TransitionConfig {
   tick?: (t: number, u: number) => void;
 }
 
+export type TransitionResult = TransitionConfig | (() => TransitionConfig);
+
 export type TransitionFn<P = Record<string, unknown>> = (
   node: Element,
   params?: P
-) => TransitionConfig;
+) => TransitionResult;
 
 export interface AnimationConfig {
   delay?: number;
@@ -63,6 +65,35 @@ export interface FlipParams {
   delay?: number;
   duration?: number | ((len: number) => number);
   easing?: EasingFn;
+}
+
+export interface BlurParams {
+  delay?: number;
+  duration?: number;
+  easing?: EasingFn;
+  amount?: number | string;
+  opacity?: number;
+}
+
+export interface DrawParams {
+  delay?: number;
+  duration?: number | ((len: number) => number);
+  speed?: number;
+  easing?: EasingFn;
+}
+
+export interface StaggerOptions {
+  step?: number;
+  base?: number;
+  max?: number;
+}
+
+export interface CrossfadeParams {
+  key?: unknown;
+  delay?: number;
+  duration?: number | ((len: number) => number);
+  easing?: EasingFn;
+  fallback?: (node: Element, params: CrossfadeParams, intro: boolean) => TransitionConfig;
 }
 
 export interface TransitionOptions {
@@ -182,6 +213,124 @@ export function flip(
     easing: params.easing ?? cubicOut,
     css: (_t, u) => `transform: translate(${u * dx}px, ${u * dy}px);`,
   };
+}
+
+export function blur(node: Element, params: BlurParams = {}): TransitionConfig {
+  const style = getComputedStyleSafe(node);
+  const targetOpacity = style && style.opacity ? Number(style.opacity) || 1 : 1;
+  const [amountVal, amountUnit] = splitCssUnit(params.amount ?? 5);
+  const startOpacity = params.opacity ?? 0;
+  const oDiff = targetOpacity * (1 - startOpacity);
+
+  return {
+    delay: params.delay ?? 0,
+    duration: params.duration ?? 250,
+    easing: params.easing ?? cubicOut,
+    css: (_t, u) =>
+      `opacity: ${targetOpacity - oDiff * u}; filter: blur(${u * amountVal}${amountUnit});`,
+  };
+}
+
+function getSvgStrokeLength(node: Element): number {
+  const geom = node as Element & { getTotalLength?: () => number };
+  if (typeof geom.getTotalLength === 'function') {
+    try {
+      const len = geom.getTotalLength();
+      if (Number.isFinite(len) && len > 0) return len;
+    } catch {
+      // ignore non-rendered geometry errors
+    }
+  }
+  const rect = typeof node.getBoundingClientRect === 'function' ? node.getBoundingClientRect() : null;
+  if (rect && (rect.width > 0 || rect.height > 0)) {
+    return 2 * (rect.width + rect.height);
+  }
+  return 100;
+}
+
+export function draw(node: Element, params: DrawParams = {}): TransitionConfig {
+  const len = getSvgStrokeLength(node);
+  const duration =
+    typeof params.duration === 'function'
+      ? params.duration(len)
+      : params.speed && params.speed > 0
+        ? len / params.speed
+        : (params.duration ?? 400);
+
+  return {
+    delay: params.delay ?? 0,
+    duration,
+    easing: params.easing ?? cubicOut,
+    css: (_t, u) => `stroke-dasharray: ${len}; stroke-dashoffset: ${u * len};`,
+  };
+}
+
+export function stagger(index: number, options: StaggerOptions = {}): number {
+  const step = options.step ?? 40;
+  const base = options.base ?? 0;
+  const max = options.max ?? 400;
+  return Math.min(max, base + Math.max(0, index) * step);
+}
+
+export function crossfade(
+  defaults: CrossfadeParams = {}
+): [TransitionFn<CrossfadeParams>, TransitionFn<CrossfadeParams>] {
+  const toSend = new Map<unknown, DOMRect>();
+  const toReceive = new Map<unknown, DOMRect>();
+
+  const crossfadeConfig = (
+    from: DOMRect,
+    node: Element,
+    params: CrossfadeParams
+  ): TransitionConfig => {
+    const style = getComputedStyleSafe(node);
+    const to = node.getBoundingClientRect();
+    const dx = from.left - to.left;
+    const dy = from.top - to.top;
+    const dw = to.width ? from.width / to.width : 1;
+    const dh = to.height ? from.height / to.height : 1;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const baseTransform =
+      style && style.transform && style.transform !== 'none' ? style.transform : '';
+    const durOpt = params.duration ?? defaults.duration;
+    const duration =
+      typeof durOpt === 'function' ? durOpt(d) : (durOpt ?? Math.max(200, Math.sqrt(d) * 30));
+
+    return {
+      delay: params.delay ?? defaults.delay ?? 0,
+      duration,
+      easing: params.easing ?? defaults.easing ?? cubicOut,
+      css: (t, u) =>
+        `opacity: ${t}; transform-origin: top left; transform: ${baseTransform} translate(${u * dx}px, ${u * dy}px) scale(${t + u * dw}, ${t + u * dh});`,
+    };
+  };
+
+  const makeSide = (items: Map<unknown, DOMRect>, counterparts: Map<unknown, DOMRect>, intro: boolean): TransitionFn<CrossfadeParams> => {
+    return (node: Element, params: CrossfadeParams = {}) => {
+      const key = params.key ?? defaults.key;
+      if (key !== undefined && typeof node.getBoundingClientRect === 'function') {
+        items.set(key, node.getBoundingClientRect());
+      }
+      return () => {
+        if (key !== undefined && counterparts.has(key)) {
+          const rect = counterparts.get(key)!;
+          counterparts.delete(key);
+          return crossfadeConfig(rect, node, params);
+        }
+        if (key !== undefined) items.delete(key);
+        const fb = params.fallback ?? defaults.fallback;
+        return fb
+          ? fb(node, params, intro)
+          : scale(node, {
+              delay: params.delay ?? defaults.delay,
+              duration: typeof defaults.duration === 'number' ? defaults.duration : 200,
+              start: 0.92,
+            });
+      };
+    };
+  };
+
+  return [makeSide(toSend, toReceive, false), makeSide(toReceive, toSend, true)];
 }
 
 function dispatchTransitionEvent(node: Element, name: string): void {
@@ -363,6 +512,33 @@ const ownerOutros = new WeakMap<Owner, Set<OutroEntry>>();
 const ownerAnimateNodes = new WeakMap<Owner, Set<Element>>();
 const nodeAnimates = new WeakMap<Element, AnimateEntry>();
 
+let activeOutroCount = 0;
+let activeAnimateCount = 0;
+
+export function hasActiveOutros(): boolean {
+  return activeOutroCount > 0;
+}
+
+function linkTransitionOwnerChain(owner: Owner): void {
+  let curr: Owner | null = owner;
+  while (curr && curr.parent) {
+    const parent: Owner = curr.parent;
+    let set = subOwners.get(parent);
+    if (!set) {
+      set = new Set();
+      subOwners.set(parent, set);
+    }
+    if (set.has(curr)) break;
+    set.add(curr);
+    const childRef = curr;
+    const setRef = set;
+    childRef.cleanups.push(() => {
+      setRef.delete(childRef);
+    });
+    curr = parent;
+  }
+}
+
 export function attachTransitionOwner(parentOwner: Owner | null, childOwner: Owner): void {
   if (!parentOwner) return;
   let set = subOwners.get(parentOwner);
@@ -398,19 +574,63 @@ function collectOutros(
   }
 }
 
+function hasOutroRecursive(owner: Owner, includeLocal: boolean): boolean {
+  const entries = ownerOutros.get(owner);
+  if (entries) {
+    if (includeLocal) {
+      if (entries.size > 0) return true;
+    } else {
+      for (const entry of entries) {
+        if (!entry.local) return true;
+      }
+    }
+  }
+  const subs = subOwners.get(owner);
+  if (subs) {
+    for (const sub of subs) {
+      if (hasOutroRecursive(sub, false)) return true;
+    }
+  }
+  return false;
+}
+
 export function hasBlockOutros(owner: Owner | null): boolean {
-  if (!owner) return false;
-  const list: Array<() => Promise<void>> = [];
-  collectOutros(owner, true, list);
-  return list.length > 0;
+  if (!owner || activeOutroCount === 0) return false;
+  return hasOutroRecursive(owner, true);
 }
 
 export function runBlockOutros(owner: Owner | null): Promise<void> {
-  if (!owner) return Promise.resolve();
+  if (!owner || activeOutroCount === 0) return Promise.resolve();
   const list: Array<() => Promise<void>> = [];
   collectOutros(owner, true, list);
   if (list.length === 0) return Promise.resolve();
   return Promise.all(list.map((fn) => fn())).then(() => undefined);
+}
+
+function startTransitionResult(
+  node: Element,
+  result: TransitionResult,
+  direction: 'in' | 'out',
+  eventPrefix: 'intro' | 'outro' | null,
+  setCancel: (cancel: () => void) => void
+): Promise<void> {
+  if (typeof result !== 'function') {
+    const anim = runConfigAnimation(node, result, direction, eventPrefix);
+    setCancel(anim.cancel);
+    return anim.promise;
+  }
+  let cancelled = false;
+  let innerCancel: (() => void) | null = null;
+  setCancel(() => {
+    cancelled = true;
+    innerCancel?.();
+  });
+  return Promise.resolve().then(() => {
+    if (cancelled) return;
+    const anim = runConfigAnimation(node, result(), direction, eventPrefix);
+    innerCancel = anim.cancel;
+    return anim.promise;
+  });
 }
 
 export function registerTransition<P = Record<string, unknown>>(
@@ -423,9 +643,10 @@ export function registerTransition<P = Record<string, unknown>>(
   let activeCancel: (() => void) | null = null;
 
   if (direction === 'both' || direction === 'in') {
-    const cfg = fn(node, getParams ? getParams() : undefined);
-    const anim = runConfigAnimation(node, cfg, 'in', 'intro');
-    activeCancel = anim.cancel;
+    const res = fn(node, getParams ? getParams() : undefined);
+    void startTransitionResult(node, res, 'in', 'intro', (c) => {
+      activeCancel = c;
+    });
     onCleanup(() => {
       activeCancel?.();
       activeCancel = null;
@@ -444,15 +665,19 @@ export function registerTransition<P = Record<string, unknown>>(
         local: Boolean(options?.local),
         run: () => {
           activeCancel?.();
-          const cfg = fn(node, getParams ? getParams() : undefined);
-          const anim = runConfigAnimation(node, cfg, 'out', 'outro');
-          activeCancel = anim.cancel;
-          return anim.promise;
+          const res = fn(node, getParams ? getParams() : undefined);
+          return startTransitionResult(node, res, 'out', 'outro', (c) => {
+            activeCancel = c;
+          });
         },
       };
       set.add(entry);
+      activeOutroCount++;
+      linkTransitionOwnerChain(owner);
       onCleanup(() => {
-        set!.delete(entry);
+        if (set!.delete(entry)) {
+          activeOutroCount--;
+        }
         activeCancel?.();
         activeCancel = null;
       });
@@ -473,9 +698,15 @@ export function registerAnimate<P = Record<string, unknown>>(
       set = new Set();
       ownerAnimateNodes.set(owner, set);
     }
-    set.add(node);
+    if (!set.has(node)) {
+      set.add(node);
+      activeAnimateCount++;
+    }
+    linkTransitionOwnerChain(owner);
     onCleanup(() => {
-      set!.delete(node);
+      if (set!.delete(node)) {
+        activeAnimateCount--;
+      }
       nodeAnimates.delete(node);
     });
   }
@@ -494,12 +725,34 @@ function collectOwnerAnimateNodes(owner: Owner, out: Element[]): void {
 
 export function captureFlipRects(owners: Iterable<Owner>): Map<Element, DOMRect> {
   const rects = new Map<Element, DOMRect>();
+  if (activeAnimateCount === 0) return rects;
+  const nodes: Element[] = [];
   for (const owner of owners) {
-    const nodes: Element[] = [];
+    nodes.length = 0;
     collectOwnerAnimateNodes(owner, nodes);
     for (let i = 0; i < nodes.length; i++) {
       const el = nodes[i]!;
       if (typeof el.getBoundingClientRect === 'function') {
+        rects.set(el, el.getBoundingClientRect());
+      }
+    }
+  }
+  return rects;
+}
+
+export function captureItemFlipRects(
+  items: readonly { owner: Owner }[]
+): Map<Element, DOMRect> | null {
+  if (activeAnimateCount === 0) return null;
+  let rects: Map<Element, DOMRect> | null = null;
+  const nodes: Element[] = [];
+  for (let i = 0; i < items.length; i++) {
+    nodes.length = 0;
+    collectOwnerAnimateNodes(items[i]!.owner, nodes);
+    for (let j = 0; j < nodes.length; j++) {
+      const el = nodes[j]!;
+      if (typeof el.getBoundingClientRect === 'function') {
+        if (!rects) rects = new Map();
         rects.set(el, el.getBoundingClientRect());
       }
     }

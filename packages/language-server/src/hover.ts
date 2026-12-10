@@ -104,6 +104,21 @@ Built-in Web Animations API fade transition for entrance and exit.`,
   'transition:fly': `### \`transition:fly={{ y: 20, duration: 200 }}\`
 Built-in Web Animations API slide and fade entrance and exit transition.`,
 
+  'transition:blur': `### \`transition:blur={{ amount: 8, duration: 250 }}\`
+Built-in Web Animations API Gaussian filter blur and opacity transition.`,
+
+  'transition:draw': `### \`transition:draw={{ duration: 400 }}\`
+SVG \`stroke-dasharray\` / \`stroke-dashoffset\` entrance & exit drawing transition for SVG geometry inside \`<svg>\`.`,
+
+  reactive: `### \`reactive<T extends object>(initial: T): T\`
+Creates a deeply reactive proxy store safe to export and share across modules without React Context wrappers.`,
+
+  crossfade: `### \`crossfade(defaults?: CrossfadeParams): [send, receive]\`
+Returns paired \`send\` / \`receive\` transitions for smooth shared-element motion between \`{#if}\` or \`{#each}\` blocks via \`key\`.`,
+
+  stagger: `### \`stagger(index: number, options?: { step?: number; base?: number; max?: number }): number\`
+Calculates a capped stagger delay (ms) for \`{#each items as item, idx (item.id)}\` enter/exit transitions.`,
+
   'animate:flip': `### \`animate:flip={{ duration: 250 }}\`
 Applies smooth FLIP animation to keyed list items when reordered inside \`{#each items as item (item.id)}\`.`,
 

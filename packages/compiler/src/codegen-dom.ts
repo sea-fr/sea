@@ -108,8 +108,23 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
   const domHelpers = new Set<string>(script.usedRuntimeHelpers);
   const reactivityHelpers = new Set<string>(script.usedReactivityHelpers);
   const hoistedTemplates: string[] = [];
+  const templateCache = new Map<string, string>();
   let templateCounter = 0;
   let varCounter = 0;
+
+  const getOrCreateTemplate = (html: string, isSvgFragment: boolean): string => {
+    const key = `${isSvgFragment ? '1' : '0'}:${html}`;
+    let id = templateCache.get(key);
+    if (!id) {
+      id = `_tmpl_${templateCounter++}`;
+      templateCache.set(key, id);
+      domHelpers.add('template');
+      hoistedTemplates.push(
+        `const ${id} = $$template(${JSON.stringify(html)}${isSvgFragment ? ', true' : ''});`
+      );
+    }
+    return id;
+  };
 
   const nextVar = (prefix: string): string => `_${prefix}${varCounter++}`;
   const scopeAttr = scopeId ? scopeAttributeName(scopeId) : null;
@@ -123,14 +138,22 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
     emit: (lines: string[]) => void;
   }
 
-  function compileFragment(children: TemplateChild[], fnArgs = ''): {
+  function compileFragment(
+    children: TemplateChild[],
+    fnArgs = '',
+    parentNamespace: 'html' | 'svg' = 'html'
+  ): {
     fnCode: string;
   } {
     // Drop pure whitespace-only text nodes between blocks/root edges? Preserve significant text!
     const htmlParts: string[] = [];
     const bindings: Array<{ path: string[]; emit: (nodeVar: string, lines: string[]) => void }> = [];
 
-    function walkNodes(nodes: TemplateChild[], pathPrefix: string[]): void {
+    function walkNodes(
+      nodes: TemplateChild[],
+      pathPrefix: string[],
+      currentNamespace: 'html' | 'svg'
+    ): void {
       let currentPath = [...pathPrefix];
       let firstInParent = true;
 
@@ -237,7 +260,10 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
             }
           } else if (node.kind === 'if') {
             domHelpers.add('ifBlock');
-            const branchFns = node.branches.map((b) => compileFragment(b.children).fnCode);
+            const blockNs = node.namespace ?? currentNamespace;
+            const branchFns = node.branches.map(
+              (b) => compileFragment(b.children, '', blockNs).fnCode
+            );
             const tests = node.branches.filter((b) => b.test !== null);
             let selectorExpr: string;
             if (tests.length === 0) {
@@ -261,14 +287,15 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
           } else if (node.kind === 'each') {
             // EachBlock
             domHelpers.add('eachBlock');
+            const blockNs = node.namespace ?? currentNamespace;
             const sourceCode = exprCode(node.source);
             const keyFn = node.key
               ? `(${node.item}${node.index ? `, ${node.index}` : ''}) => ${node.key.rewritten}`
               : 'null';
             const bodyArgs = node.index ? `${node.item}, ${node.index}` : node.item;
-            const bodyFn = compileFragment(node.children, bodyArgs).fnCode;
+            const bodyFn = compileFragment(node.children, bodyArgs, blockNs).fnCode;
             const elseFn = node.elseChildren
-              ? compileFragment(node.elseChildren).fnCode
+              ? compileFragment(node.elseChildren, '', blockNs).fnCode
               : 'null';
 
             bindings.push({
@@ -281,18 +308,19 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
             });
           } else if (node.kind === 'await') {
             domHelpers.add('awaitBlock');
+            const blockNs = node.namespace ?? currentNamespace;
             const promiseCode = exprCode(node.expr);
             const parts: string[] = [];
             if (node.pendingChildren !== null) {
-              parts.push(`pending: ${compileFragment(node.pendingChildren).fnCode}`);
+              parts.push(`pending: ${compileFragment(node.pendingChildren, '', blockNs).fnCode}`);
             }
             if (node.thenChildren !== null) {
               const thenArgs = node.thenVar ?? '';
-              parts.push(`then: ${compileFragment(node.thenChildren, thenArgs).fnCode}`);
+              parts.push(`then: ${compileFragment(node.thenChildren, thenArgs, blockNs).fnCode}`);
             }
             if (node.catchChildren !== null) {
               const catchArgs = node.catchVar ?? '';
-              parts.push(`catch: ${compileFragment(node.catchChildren, catchArgs).fnCode}`);
+              parts.push(`catch: ${compileFragment(node.catchChildren, catchArgs, blockNs).fnCode}`);
             }
             const optsLiteral = `{ ${parts.join(', ')} }`;
             bindings.push({
@@ -325,7 +353,9 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
               const slotName =
                 nameAttr && typeof nameAttr.value === 'string' ? nameAttr.value : 'default';
               const fallbackFn =
-                node.children.length > 0 ? compileFragment(node.children).fnCode : 'null';
+                node.children.length > 0
+                  ? compileFragment(node.children, '', currentNamespace).fnCode
+                  : 'null';
 
               bindings.push({
                 path: anchorPath,
@@ -391,7 +421,11 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
                     : resetArg
                       ? `_, ${resetArg}`
                       : errArg ?? '';
-                fallbackCode = compileFragment(node.catchBranch.children, catchArgs).fnCode;
+                fallbackCode = compileFragment(
+                  node.catchBranch.children,
+                  catchArgs,
+                  currentNamespace
+                ).fnCode;
               } else {
                 const fallbackAttr = node.props.find(
                   (p): p is AttributeNode => p.kind === 'attribute' && p.name === 'fallback'
@@ -419,7 +453,7 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
                     ? exprCode(onErrorEv.handler)
                     : null;
 
-              const bodyFn = compileFragment(node.children).fnCode;
+              const bodyFn = compileFragment(node.children, '', currentNamespace).fnCode;
 
               bindings.push({
                 path: anchorPath,
@@ -505,7 +539,9 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
           for (const prop of node.props) {
             if (prop.kind === 'attribute') {
               if (prop.value === true) {
-                staticAttrs.push(prop.name);
+                staticAttrs.push(
+                  prop.name.toLowerCase().startsWith('aria-') ? `${prop.name}="true"` : prop.name
+                );
               } else if (typeof prop.value === 'string') {
                 staticAttrs.push(`${prop.name}="${escapeAttr(prop.value)}"`);
               }
@@ -755,7 +791,8 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
 
           if (!isVoidElement(node.tag)) {
             if (!node.isStaticSubtree) {
-              walkNodes(node.children, elPath);
+              const childNs = node.tag === 'foreignObject' ? 'html' : node.namespace;
+              walkNodes(node.children, elPath, childNs);
             } else {
               // Emit pure static children HTML directly without emitting traversal bindings
               emitStaticHtml(node.children, htmlParts, scopeAttr);
@@ -852,7 +889,7 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
       return `{ ${entries.join(', ')} }`;
     }
 
-    walkNodes(children, ['_root']);
+    walkNodes(children, ['_root'], parentNamespace);
 
     const html = htmlParts.join('');
     if (!html) {
@@ -861,16 +898,26 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
       };
     }
 
-    const tmplId = `_tmpl_${templateCounter++}`;
-    domHelpers.add('template');
-    const isSvgOnly =
-      children.length === 1 &&
-      children[0]!.kind === 'element' &&
-      children[0]!.namespace === 'svg' &&
-      children[0]!.tag !== 'svg';
-    hoistedTemplates.push(
-      `const ${tmplId} = $$template(${JSON.stringify(html)}${isSvgOnly ? ', true' : ''});`
+    const significantChildren = children.filter(
+      (c) =>
+        !(c.kind === 'text' && !/\S/.test(c.value)) &&
+        c.kind !== 'comment' &&
+        c.kind !== 'const'
     );
+    const hasRootSvgElement = significantChildren.some(
+      (c) => c.kind === 'element' && c.tag === 'svg'
+    );
+    const hasSvgElement = significantChildren.some(
+      (c) => c.kind === 'element' && c.namespace === 'svg' && c.tag !== 'svg'
+    );
+    const isSvgFragment = !hasRootSvgElement && (parentNamespace === 'svg' || hasSvgElement);
+    const tmplId = getOrCreateTemplate(html, isSvgFragment);
+
+    if (bindings.length === 0) {
+      return {
+        fnCode: `(${fnArgs}) => ${tmplId}()`,
+      };
+    }
 
     const bodyLines: string[] = [];
     bodyLines.push(`const _root = ${tmplId}();`);
@@ -982,6 +1029,8 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
   if (rootBody.startsWith('() => {\n')) {
     out.append(rootBody.slice('() => {\n'.length, -2));
     out.append('\n}\n');
+  } else if (rootBody.startsWith('() => ')) {
+    out.append(`  return ${rootBody.slice('() => '.length)};\n}\n`);
   } else {
     out.append(`  return (${rootBody})();\n}\n`);
   }
@@ -1009,8 +1058,11 @@ function emitStaticHtml(
       if (scopeAttr) attrs.push(scopeAttr);
       for (const prop of node.props) {
         if (prop.kind === 'attribute') {
-          if (prop.value === true) attrs.push(prop.name);
-          else if (typeof prop.value === 'string') {
+          if (prop.value === true) {
+            attrs.push(
+              prop.name.toLowerCase().startsWith('aria-') ? `${prop.name}="true"` : prop.name
+            );
+          } else if (typeof prop.value === 'string') {
             attrs.push(`${prop.name}="${escapeAttr(prop.value)}"`);
           }
         } else if (prop.kind === 'slot-target') {

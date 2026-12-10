@@ -130,6 +130,19 @@ export function setAttr(el: Element, name: string, value: unknown): void {
     }
     return;
   }
+  if (name.toLowerCase().startsWith('aria-')) {
+    if (value === null || value === undefined) {
+      el.removeAttribute(name);
+      return;
+    }
+    if (typeof value === 'boolean') {
+      const ariaBool = value ? 'true' : 'false';
+      if (el.getAttribute(name) !== ariaBool) {
+        el.setAttribute(name, ariaBool);
+      }
+      return;
+    }
+  }
   if (value === null || value === undefined || value === false) {
     el.removeAttribute(name);
     return;
@@ -273,6 +286,104 @@ const KEY_MOD_MAP: Array<[keyof EventModifiers, string]> = [
   ['delete', 'Delete'],
 ];
 
+const DELEGATED_KEY = Symbol.for('sea.delegated_handlers');
+const ATTACHED_ROOTS = new WeakMap<EventTarget, Set<string>>();
+const ACTIVE_DELEGATED_EVENTS = new Set<string>();
+
+export const DELEGATABLE_EVENTS = new Set([
+  'click',
+  'dblclick',
+  'mousedown',
+  'mouseup',
+  'keydown',
+  'keyup',
+  'keypress',
+  'input',
+  'change',
+  'submit',
+  'reset',
+  'contextmenu',
+  'pointerdown',
+  'pointerup',
+]);
+
+function ensureDelegatedRoot(root: EventTarget, event: string): void {
+  let events = ATTACHED_ROOTS.get(root);
+  if (!events) {
+    events = new Set();
+    ATTACHED_ROOTS.set(root, events);
+  }
+  if (events.has(event)) return;
+  events.add(event);
+
+  root.addEventListener(
+    event,
+    (e: Event) => {
+      const customE = e as Event & {
+        __sea_delegated_handled?: Set<string>;
+        __sea_stopped?: boolean;
+      };
+      if (!customE.__sea_delegated_handled) customE.__sea_delegated_handled = new Set();
+      if (customE.__sea_delegated_handled.has(event)) return;
+      customE.__sea_delegated_handled.add(event);
+
+      const path = e.composedPath ? (e.composedPath() as EventTarget[]) : [];
+      for (const node of path) {
+        const handlers = (node as unknown as Record<symbol, Record<string, EventListener[]>>)[DELEGATED_KEY];
+        if (handlers && handlers[event]) {
+          for (const fn of [...handlers[event]]) {
+            fn.call(node, e);
+            if (e.cancelBubble || customE.__sea_stopped) return;
+          }
+        }
+        if (!e.bubbles || e.cancelBubble || customE.__sea_stopped) return;
+        if (node === root) break;
+      }
+    },
+    { capture: true, passive: false }
+  );
+}
+
+export function syncDelegatedRoots(target: Node | null | undefined): void {
+  if (!target || ACTIVE_DELEGATED_EVENTS.size === 0) return;
+  const root = target.getRootNode ? target.getRootNode() : target;
+  const isInertDocument =
+    root && root.nodeType === 9 && 'defaultView' in root && !(root as Document).defaultView;
+  if (
+    root &&
+    !isInertDocument &&
+    typeof (root as EventTarget).addEventListener === 'function' &&
+    !(root.nodeType === 11 && !('host' in root))
+  ) {
+    for (const ev of ACTIVE_DELEGATED_EVENTS) {
+      ensureDelegatedRoot(root as EventTarget, ev);
+    }
+  }
+}
+
+export function delegate(
+  container: EventTarget,
+  event: string,
+  selector: string,
+  handler: (e: Event, matched: Element) => void,
+  options?: AddEventListenerOptions
+): () => void {
+  const listener: EventListener = (e) => {
+    const path = e.composedPath ? (e.composedPath() as Element[]) : [];
+    for (const node of path) {
+      if (node instanceof Element && node.matches(selector)) {
+        handler.call(node, e, node);
+        if (e.cancelBubble) break;
+      }
+      if (node === container) break;
+    }
+  };
+  container.addEventListener(event, listener, options);
+  const cleanup = () => container.removeEventListener(event, listener, options);
+  onCleanup(cleanup);
+  return cleanup;
+}
+
 export function listen(
   el: EventTarget,
   event: string,
@@ -293,13 +404,59 @@ export function listen(
           if (modifiers[mod] && ke.key !== expected) return;
         }
         if (modifiers.preventDefault || modifiers.prevent) e.preventDefault();
-        if (modifiers.stopPropagation || modifiers.stop) e.stopPropagation();
+        if (modifiers.stopPropagation || modifiers.stop) {
+          e.stopPropagation();
+          (e as Event & { __sea_stopped?: boolean }).__sea_stopped = true;
+        }
         if (modifiers.stopImmediate || modifiers.stopImmediatePropagation) {
           e.stopImmediatePropagation();
+          (e as Event & { __sea_stopped?: boolean }).__sea_stopped = true;
         }
         handler.call(el, e);
       }
     : handler;
+
+  const isDelegatable =
+    DELEGATABLE_EVENTS.has(event) &&
+    !modifiers?.capture &&
+    !modifiers?.once &&
+    typeof Element !== 'undefined' &&
+    el instanceof Element;
+
+  if (isDelegatable) {
+    ACTIVE_DELEGATED_EVENTS.add(event);
+    const ownerDoc = (el as Element).ownerDocument;
+    const doc =
+      (ownerDoc && (ownerDoc.defaultView || typeof document === 'undefined' ? ownerDoc : document)) ||
+      (typeof document !== 'undefined' ? document : null);
+    if (doc) ensureDelegatedRoot(doc, event);
+    const root = (el as Node).getRootNode ? (el as Node).getRootNode() : null;
+    if (
+      root &&
+      root !== doc &&
+      typeof (root as EventTarget).addEventListener === 'function' &&
+      !(root.nodeType === 11 && !('host' in root))
+    ) {
+      ensureDelegatedRoot(root as EventTarget, event);
+    }
+
+    const targetObj = el as unknown as Record<symbol, Record<string, EventListener[]>>;
+    let handlers = targetObj[DELEGATED_KEY];
+    if (!handlers) handlers = targetObj[DELEGATED_KEY] = {};
+    if (!handlers[event]) handlers[event] = [];
+    handlers[event].push(listener);
+
+    onCleanup(() => {
+      const store = targetObj[DELEGATED_KEY];
+      const list = store?.[event];
+      if (list) {
+        const idx = list.indexOf(listener);
+        if (idx !== -1) list.splice(idx, 1);
+        if (list.length === 0 && store) delete store[event];
+      }
+    });
+    return;
+  }
 
   const opts: AddEventListenerOptions | undefined = modifiers
     ? {

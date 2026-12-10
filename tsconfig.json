@@ -48,6 +48,12 @@
       "@sea/dom": [
         "./packages/dom/src/index.ts"
       ],
+      "@sea/icons/lucide": [
+        "./packages/icons/src/lucide.ts"
+      ],
+      "@sea/icons": [
+        "./packages/icons/src/index.ts"
+      ],
       "@sea/runtime/islands": [
         "./packages/runtime/src/islands.ts"
       ],

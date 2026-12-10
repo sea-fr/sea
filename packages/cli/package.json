@@ -32,7 +32,8 @@
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
   "bin": {
-    "sea": "./dist/bin.mjs"
+    "sea": "./dist/bin.mjs",
+    "sea-check": "./dist/bin.mjs"
   },
   "exports": {
     ".": {

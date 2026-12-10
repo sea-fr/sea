@@ -193,6 +193,13 @@ describe('@sea/vite-plugin — Security Boundary, @sea/env & Fullstack Build Pip
     expect(fs.existsSync(path.join(buildDir, 'index.js'))).toBe(true);
     expect(fs.existsSync(path.join(buildDir, 'client'))).toBe(true);
     expect(fs.existsSync(path.join(buildDir, 'server/manifest.mjs'))).toBe(true);
+    expect(fs.existsSync(path.join(buildDir, 'server/routes.manifest.json'))).toBe(true);
+    const staticManifest = JSON.parse(
+      fs.readFileSync(path.join(buildDir, 'server/routes.manifest.json'), 'utf8')
+    );
+    expect(staticManifest.zeroFs).toBe(true);
+    expect(staticManifest.staticRoutes['/']).toBeDefined();
+    expect(staticManifest.staticRoutes['/about']).toBeDefined();
     expect(fs.existsSync(path.join(buildDir, 'prerendered/index.html'))).toBe(true);
     expect(fs.existsSync(path.join(buildDir, 'prerendered/__data.json'))).toBe(true);
     expect(fs.existsSync(path.join(buildDir, 'prerendered/about/index.html'))).toBe(true);

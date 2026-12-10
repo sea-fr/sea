@@ -406,7 +406,9 @@ export function generateSsrCode(options: DomCodegenOptions): DomCodegenOutput {
               if (prop.name === 'style' && styleDirs.length > 0) continue;
 
               if (prop.value === true) {
-                literalBuf += ` ${prop.name}`;
+                literalBuf += prop.name.toLowerCase().startsWith('aria-')
+                  ? ` ${prop.name}="true"`
+                  : ` ${prop.name}`;
               } else if (typeof prop.value === 'string') {
                 literalBuf += ` ${prop.name}="${escapeAttr(prop.value)}"`;
               } else {

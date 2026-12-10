@@ -19,8 +19,15 @@ const requiredOutputs = [
 ];
 
 const missing = requiredOutputs.some((p) => !fs.existsSync(p));
+const devtoolsLink = path.join(rootDir, 'node_modules/@sea-fr/devtools');
+let devtoolsLinked = false;
+try {
+  devtoolsLinked = fs.lstatSync(devtoolsLink).isSymbolicLink();
+} catch {
+  devtoolsLinked = false;
+}
 
-if (missing) {
+if (missing || !devtoolsLinked) {
   execFileSync(process.execPath, [path.join(rootDir, 'scripts/build-all.mjs')], {
     cwd: rootDir,
     stdio: 'inherit',

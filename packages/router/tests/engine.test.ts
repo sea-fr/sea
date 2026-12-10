@@ -239,4 +239,192 @@ describe('@sea/router Phase 2 — Core Engine, Reactivity, History & Anchors', (
     router.dispose();
     await win.close();
   });
+
+  it('cascades universal layoutChain loaders via parent() and exposes data through useParentData()', async () => {
+    const { useParentData, useRouteData } = await import('@sea/router');
+    type LoaderArgs = import('@sea/router').RouteLoaderArgs;
+
+    const manifest: RouteManifest = {
+      version: ROUTE_MANIFEST_VERSION,
+      base: '/',
+      routes: [
+        {
+          id: 'home',
+          fullPath: '/',
+          segments: [],
+          score: 1_000_000,
+          isIndex: true,
+          isCatchAll: false,
+          isNotFound: false,
+          layoutChain: [],
+          guardChain: [],
+          component: { kind: 'sync', id: 'home_c', component: () => ({} as Node) },
+          meta: {},
+        },
+        {
+          id: 'workspace_settings',
+          fullPath: '/workspace/:org',
+          segments: [
+            { raw: 'workspace', kind: 'static' },
+            { raw: ':org', kind: 'dynamic', name: 'org' },
+          ],
+          score: 100,
+          isIndex: false,
+          isCatchAll: false,
+          isNotFound: false,
+          layoutChain: [
+            {
+              kind: 'lazy',
+              id: 'root_layout_mod',
+              load: async () => ({
+                default: () => ({} as Node),
+                loader: async () => ({ session: { user: 'Siti' } }),
+              }),
+            },
+            {
+              kind: 'lazy',
+              id: 'org_layout_mod',
+              load: async () => ({
+                default: () => ({} as Node),
+                loader: async ({ params: p, parent }: LoaderArgs) => {
+                  const ancestor = (await parent?.()) as { session: { user: string } };
+                  return {
+                    orgName: p.org.toUpperCase(),
+                    owner: ancestor.session.user,
+                  };
+                },
+              }),
+            },
+          ],
+          guardChain: [],
+          component: {
+            kind: 'lazy',
+            id: 'ws_page_mod',
+            load: async () => ({
+              default: () => ({} as Node),
+              loader: async ({ parent }: LoaderArgs) => {
+                const p = (await parent?.()) as {
+                  session: { user: string };
+                  orgName: string;
+                  owner: string;
+                };
+                return {
+                  banner: `${p.orgName} (${p.owner})`,
+                };
+              },
+            }),
+          },
+          meta: {},
+        },
+      ],
+    };
+
+    const router = createCoreRouterFromManifest(manifest, {
+      initialUrl: '/',
+      setAsActive: true,
+    });
+
+    await router.navigate('/workspace/nusantara');
+    expect(useParentData()).toEqual({
+      session: { user: 'Siti' },
+      orgName: 'NUSANTARA',
+      owner: 'Siti',
+      banner: 'NUSANTARA (Siti)',
+    });
+    expect(useRouteData<{ banner: string }>().banner).toBe('NUSANTARA (Siti)');
+
+    router.dispose();
+  });
+
+  it('executes client hooks pipeline (init, handleFetch, handleError) across startup, data fetches, and errors', async () => {
+    let initCalls = 0;
+    const seenFetchHeaders: Array<string | null> = [];
+    const seenErrors: Array<{ message: string; status: number; routeId?: string | null }> = [];
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const req = input instanceof Request ? input : new Request(input);
+      seenFetchHeaders.push(req.headers.get('x-client-trace'));
+      return new Response(JSON.stringify({ type: 'data', data: { profile: 'Sari' } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      const manifest: RouteManifest = {
+        version: ROUTE_MANIFEST_VERSION,
+        base: '/',
+        routes: [
+          makeRecord('home', '/'),
+          {
+            ...makeRecord('profile', '/profile'),
+            hasServerLoader: true,
+          },
+          {
+            ...makeRecord('broken', '/broken'),
+            loader: async () => {
+              throw new Error('Secret client crash stack');
+            },
+          },
+        ],
+      };
+
+      const router = createCoreRouterFromManifest(manifest, {
+        initialUrl: '/',
+        setAsActive: false,
+        hooks: {
+          init: async () => {
+            initCalls++;
+          },
+          handleFetch: ({ request, fetch: f }) => {
+            const next = new Request(request, {
+              headers: new Headers([
+                ...Array.from(request.headers.entries()),
+                ['x-client-trace', 'sea-client-1'],
+              ]),
+            });
+            return f(next);
+          },
+          handleError: ({ error, status, routeId }) => {
+            seenErrors.push({
+              message: error instanceof Error ? error.message : String(error),
+              status,
+              routeId,
+            });
+            return { message: 'Terjadi kesalahan sistem', code: 'E_SAFE', routeId };
+          },
+        },
+      });
+
+      await router.isReady();
+      await router.isReady();
+      expect(initCalls).toBe(1);
+
+      // Server data fetch routes through client handleFetch
+      await router.navigate('/profile');
+      expect(seenFetchHeaders).toEqual(['sea-client-1']);
+      expect(router.currentRoute().data).toEqual({ profile: 'Sari' });
+
+      // Loader failure routes through client handleError and shapes router.error()
+      await expect(router.navigate('/broken')).rejects.toEqual({
+        message: 'Terjadi kesalahan sistem',
+        code: 'E_SAFE',
+        routeId: 'broken',
+      });
+      expect(seenErrors).toEqual([
+        { message: 'Secret client crash stack', status: 500, routeId: 'broken' },
+      ]);
+      expect(router.error()).toEqual({
+        message: 'Terjadi kesalahan sistem',
+        code: 'E_SAFE',
+        routeId: 'broken',
+      });
+
+      router.dispose();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });
+

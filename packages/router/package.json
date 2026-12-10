@@ -45,9 +45,21 @@
     "./seo": {
       "types": "./dist/seo.d.ts",
       "import": "./dist/seo.mjs"
+    },
+    "./enhance": {
+      "types": "./dist/enhance.d.ts",
+      "import": "./dist/enhance.mjs"
+    },
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.mjs"
     }
   },
   "seaSubpaths": [
+    {
+      "name": "core",
+      "platform": "neutral"
+    },
     {
       "name": "discovery",
       "platform": "node"
@@ -58,6 +70,10 @@
     },
     {
       "name": "seo",
+      "platform": "neutral"
+    },
+    {
+      "name": "enhance",
       "platform": "neutral"
     }
   ],

@@ -3,7 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { normalizeBasePath } from './contracts';
 import { SeaRouterError } from './errors';
-import { compareRouteRecords, computeRouteScore, parseRoutePath } from './matcher';
+import {
+  BUILTIN_PARAM_MATCHERS,
+  compareRouteRecords,
+  computeRouteScore,
+  parseRoutePath,
+} from './matcher';
 import type { CompiledRouteRecord, RouteSegment } from './types';
 
 export interface DiscoveredRouteItem {
@@ -38,6 +43,7 @@ export interface DiscoveredRoutes {
   readonly base: string;
   readonly routes: readonly DiscoveredRouteItem[];
   readonly endpoints: readonly DiscoveredApiEndpoint[];
+  readonly paramFiles: Readonly<Record<string, string>>;
   readonly notFoundFile?: string;
   readonly rootLayoutFile?: string;
   readonly rootLayoutServerFile?: string;
@@ -47,6 +53,8 @@ export interface DiscoveredRoutes {
 export interface DiscoveryOptions {
   /** Directory to scan for pages. Defaults to 'src/pages' relative to root. */
   readonly pagesDir?: string;
+  /** Directory to scan for param matchers. Defaults to 'src/params' relative to root. */
+  readonly paramsDir?: string;
   /** Project root directory. Defaults to process.cwd(). */
   readonly root?: string;
   /** Base URL path. Defaults to '/'. */
@@ -58,7 +66,9 @@ export interface DiscoveryOptions {
 }
 
 const DEFAULT_EXTENSIONS = ['.sea', '.ts', '.js', '.mts', '.mjs'] as const;
+const PARAM_EXTENSIONS = ['.ts', '.mts', '.js', '.mjs'] as const;
 const VALID_GROUP_NAME_RE = /^\(([a-zA-Z0-9_-]+)\)$/;
+const VALID_MATCHER_NAME_RE = /^[a-zA-Z_$][a-zA-Z0-9_$-]*$/;
 
 function isGroupSegment(seg: string): boolean {
   return seg.startsWith('(') || seg.endsWith(')');
@@ -83,23 +93,27 @@ function parseSegmentSyntax(rawSeg: string, fullFilePath: string): string {
     );
   }
 
-  // Check catch-all: [...slug]
-  const catchAllMatch = /^\[\.\.\.([a-zA-Z_$][a-zA-Z0-9_$]*)\]$/.exec(rawSeg);
+  // Check catch-all: [...slug] or [...slug=matcher]
+  const catchAllMatch = /^\[\.\.\.([a-zA-Z_$][a-zA-Z0-9_$]*)(?:=([a-zA-Z_$][a-zA-Z0-9_$-]*))?\]$/.exec(
+    rawSeg
+  );
   if (catchAllMatch) {
-    return `*${catchAllMatch[1]}`;
+    return catchAllMatch[2] ? `*${catchAllMatch[1]}=${catchAllMatch[2]}` : `*${catchAllMatch[1]}`;
   }
 
-  // Check dynamic: [id]
-  const dynamicMatch = /^\[([a-zA-Z_$][a-zA-Z0-9_$]*)\]$/.exec(rawSeg);
+  // Check dynamic: [id] or [id=matcher]
+  const dynamicMatch = /^\[([a-zA-Z_$][a-zA-Z0-9_$]*)(?:=([a-zA-Z_$][a-zA-Z0-9_$-]*))?\]$/.exec(
+    rawSeg
+  );
   if (dynamicMatch) {
-    return `:${dynamicMatch[1]}`;
+    return dynamicMatch[2] ? `:${dynamicMatch[1]}=${dynamicMatch[2]}` : `:${dynamicMatch[1]}`;
   }
 
   // Check for malformed brackets
   if (rawSeg.includes('[') || rawSeg.includes(']')) {
     throw new SeaRouterError(
       'INVALID_ROUTE_CONVENTION',
-      `Invalid route segment "${rawSeg}" in "${fullFilePath}". Expected "[param]" or "[...slug]" with a valid JS identifier.`
+      `Invalid route segment "${rawSeg}" in "${fullFilePath}". Expected "[param]", "[param=matcher]", or "[...slug]".`
     );
   }
 
@@ -204,11 +218,41 @@ export function discoverRoutes(options: DiscoveryOptions = {}): DiscoveredRoutes
     walk(pagesDir);
   }
 
+  const paramsDir = options.paramsDir
+    ? path.resolve(root, options.paramsDir)
+    : path.join(root, 'src/params');
+
+  const paramFiles: Record<string, string> = {};
+  const paramMtimes: string[] = [];
+  if (fs.existsSync(paramsDir)) {
+    const paramEntries = fs.readdirSync(paramsDir, { withFileTypes: true });
+    paramEntries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of paramEntries) {
+      if (!entry.isFile() || entry.name.startsWith('.') || entry.name.endsWith('.d.ts')) continue;
+      const ext = path.extname(entry.name);
+      if (!(PARAM_EXTENSIONS as readonly string[]).includes(ext)) continue;
+      const matcherName = entry.name.slice(0, -ext.length);
+      if (!VALID_MATCHER_NAME_RE.test(matcherName)) {
+        throw new SeaRouterError(
+          'INVALID_ROUTE_CONVENTION',
+          `Invalid param matcher filename "${entry.name}" in "${paramsDir}".`
+        );
+      }
+      const full = path.join(paramsDir, entry.name);
+      paramFiles[matcherName] = full;
+      let mtime = 0;
+      try {
+        mtime = fs.statSync(full).mtimeMs;
+      } catch {}
+      paramMtimes.push(`${full}:${mtime}`);
+    }
+  }
+
   // Sort deterministically so conflict reporting is OS-independent
   allFiles.sort((a, b) => a.relPath.localeCompare(b.relPath));
   mtimeKeyParts.sort();
   const extKey = extensions.slice().sort().join('|');
-  const cacheKey = `${pagesDir}|${base}|${extKey}|${mtimeKeyParts.join(',')}`;
+  const cacheKey = `${pagesDir}|${paramsDir}|${base}|${extKey}|${mtimeKeyParts.join(',')}|${paramMtimes.join(',')}`;
   const cached = discoveryCache.get(cacheKey);
   if (cached) {
     return cached.result;
@@ -345,9 +389,15 @@ export function discoverRoutes(options: DiscoveryOptions = {}): DiscoveredRoutes
     for (let i = 0; i < parsed.segments.length; i++) {
       const seg = parsed.segments[i];
       if (!seg) continue;
+      if (seg.matcher && !paramFiles[seg.matcher] && !BUILTIN_PARAM_MATCHERS[seg.matcher]) {
+        throw new SeaRouterError(
+          'INVALID_ROUTE_CONVENTION',
+          `Unknown param matcher "=${seg.matcher}" in "${path.relative(root, fullPath)}". Create "${path.relative(root, path.join(paramsDir, `${seg.matcher}.ts`))}" or use a built-in matcher (${Object.keys(BUILTIN_PARAM_MATCHERS).join(', ')}).`
+        );
+      }
       if (seg.kind === 'dynamic' && seg.name) {
         const prefix = parsed.segments.slice(0, i).map((s) => s.raw).join('/');
-        const key = `${prefix}/[${i}]`;
+        const key = `${prefix}/[${i}]=${seg.matcher ?? ''}`;
         const existing = dynamicParamAtPos.get(key);
         if (existing && existing.param !== seg.name) {
           throw new SeaRouterError(
@@ -509,6 +559,7 @@ export function discoverRoutes(options: DiscoveryOptions = {}): DiscoveredRoutes
     base,
     routes: discoveredItems,
     endpoints: discoveredEndpoints,
+    paramFiles,
     notFoundFile: resolvedNotFoundFile,
     rootLayoutFile: rootDirNode.layoutFile,
     rootLayoutServerFile: rootDirNode.layoutServerFile,
@@ -535,9 +586,26 @@ export function generateRouteManifestModule(
     return rel.startsWith('.') ? rel : `/${rel}`;
   };
 
+  const paramEntries = Object.entries(discovered.paramFiles).sort(([a], [b]) =>
+    a.localeCompare(b)
+  );
+  const toParamIdent = (name: string): string =>
+    `__seaParam_${name.replace(/[^a-zA-Z0-9_$]/g, '_')}`;
+
   const lines: string[] = [
     `// Auto-generated by @sea/router. Do not edit manually.`,
     `import { ROUTE_MANIFEST_VERSION } from '@sea/router';`,
+    ...paramEntries.map(
+      ([name, absPath]) =>
+        `import * as ${toParamIdent(name)} from ${JSON.stringify(toImportPath(absPath))};`
+    ),
+    ``,
+    `export const paramMatchers = {`,
+    ...paramEntries.map(
+      ([name]) =>
+        `  ${JSON.stringify(name)}: ${toParamIdent(name)}.match ?? ${toParamIdent(name)}.default,`
+    ),
+    `};`,
     ``,
     `export const routes = [`,
   ];
@@ -620,8 +688,10 @@ export function generateRouteManifestModule(
   lines.push(`export const manifest = {`);
   lines.push(`  version: ROUTE_MANIFEST_VERSION,`);
   lines.push(`  base: ${JSON.stringify(discovered.base)},`);
+  lines.push(`  preSorted: true,`);
   lines.push(`  routes,`);
   lines.push(`  notFound,`);
+  lines.push(`  paramMatchers,`);
   lines.push(`};`);
   lines.push(``);
   lines.push(`export default manifest;`);
@@ -651,9 +721,26 @@ export function generateServerRouteManifestModule(
     return rel.startsWith('.') ? rel : `/${rel}`;
   };
 
+  const paramEntries = Object.entries(discovered.paramFiles).sort(([a], [b]) =>
+    a.localeCompare(b)
+  );
+  const toParamIdent = (name: string): string =>
+    `__seaParam_${name.replace(/[^a-zA-Z0-9_$]/g, '_')}`;
+
   const lines: string[] = [
     `// Auto-generated server-only manifest by @sea/router. Do not edit manually.`,
     `import { ROUTE_MANIFEST_VERSION } from '@sea/router';`,
+    ...paramEntries.map(
+      ([name, absPath]) =>
+        `import * as ${toParamIdent(name)} from ${JSON.stringify(toImportPath(absPath))};`
+    ),
+    ``,
+    `export const paramMatchers = {`,
+    ...paramEntries.map(
+      ([name]) =>
+        `  ${JSON.stringify(name)}: ${toParamIdent(name)}.match ?? ${toParamIdent(name)}.default,`
+    ),
+    `};`,
     ``,
     `export const routes = [`,
   ];
@@ -762,9 +849,11 @@ export function generateServerRouteManifestModule(
   lines.push(`export const serverManifest = {`);
   lines.push(`  version: ROUTE_MANIFEST_VERSION,`);
   lines.push(`  base: ${JSON.stringify(discovered.base)},`);
+  lines.push(`  preSorted: true,`);
   lines.push(`  routes,`);
   lines.push(`  endpoints,`);
   lines.push(`  notFound,`);
+  lines.push(`  paramMatchers,`);
   lines.push(`  loadHooksServer,`);
   lines.push(`};`);
   lines.push(``);
@@ -773,17 +862,121 @@ export function generateServerRouteManifestModule(
   return lines.join('\n') + '\n';
 }
 
+export interface StaticRouteManifestEntry {
+  readonly id: string;
+  readonly fullPath: string;
+  readonly segments: readonly RouteSegment[];
+  readonly score: number;
+  readonly isIndex: boolean;
+  readonly isCatchAll: boolean;
+  readonly hasServerLoader: boolean;
+  readonly layoutCount: number;
+}
+
+export interface StaticEndpointManifestEntry {
+  readonly id: string;
+  readonly fullPath: string;
+  readonly segments: readonly RouteSegment[];
+  readonly score: number;
+  readonly isCatchAll: boolean;
+  readonly kind: 'endpoint' | 'server-only';
+}
+
+export interface StaticRouteManifestJson {
+  readonly version: number;
+  readonly base: string;
+  readonly preSorted: true;
+  readonly zeroFs: true;
+  readonly staticRoutes: Readonly<Record<string, string>>;
+  readonly routes: readonly StaticRouteManifestEntry[];
+  readonly endpoints: readonly StaticEndpointManifestEntry[];
+  readonly paramMatchers: readonly string[];
+  readonly hasNotFound: boolean;
+  readonly hasHooksServer: boolean;
+  readonly hasHooksClient: boolean;
+}
+
+/**
+ * Produces a deterministic, Zero-FS static routing manifest JSON artifact at build time
+ * so production servers and edge adapters never need runtime filesystem discovery.
+ */
+export function generateStaticRouteManifestJson(
+  discovered: DiscoveredRoutes,
+  options: { readonly hooksServerFile?: string; readonly hooksClientFile?: string } = {}
+): string {
+  const staticRoutes: Record<string, string> = {};
+  const routes: StaticRouteManifestEntry[] = discovered.routes.map((r) => {
+    const isStatic = r.segments.every((s) => s.kind === 'static');
+    if (isStatic && !r.isNotFound && !(r.fullPath in staticRoutes)) {
+      staticRoutes[r.fullPath] = r.id;
+    }
+    return {
+      id: r.id,
+      fullPath: r.fullPath,
+      segments: r.segments,
+      score: r.score,
+      isIndex: r.isIndex,
+      isCatchAll: r.isCatchAll,
+      hasServerLoader: Boolean(r.serverFile || r.layoutServerFiles.length > 0),
+      layoutCount: r.layoutFiles.length,
+    };
+  });
+
+  const endpoints: StaticEndpointManifestEntry[] = discovered.endpoints.map((ep) => ({
+    id: ep.id,
+    fullPath: ep.fullPath,
+    segments: ep.segments,
+    score: ep.score,
+    isCatchAll: ep.isCatchAll,
+    kind: ep.kind,
+  }));
+
+  const payload: StaticRouteManifestJson = {
+    version: 1,
+    base: discovered.base,
+    preSorted: true,
+    zeroFs: true,
+    staticRoutes,
+    routes,
+    endpoints,
+    paramMatchers: Object.keys(discovered.paramFiles).sort(),
+    hasNotFound: Boolean(discovered.notFoundFile),
+    hasHooksServer: Boolean(options.hooksServerFile),
+    hasHooksClient: Boolean(options.hooksClientFile),
+  };
+
+  return JSON.stringify(payload, null, 2) + '\n';
+}
+
+export interface RouterVirtualModuleOptions {
+  readonly projectRoot?: string;
+  readonly hooksClientFile?: string;
+}
+
 /**
  * Generates the JavaScript code for the virtual module `virtual:sea-router`.
  */
-export function generateRouterVirtualModule(): string {
+export function generateRouterVirtualModule(
+  options: RouterVirtualModuleOptions = {}
+): string {
+  const root = options.projectRoot ? path.resolve(options.projectRoot) : process.cwd();
+  const hooksImportLine = options.hooksClientFile
+    ? (() => {
+        const rel = path.relative(root, options.hooksClientFile).replace(/\\/g, '/');
+        const spec = rel.startsWith('.') ? rel : `/${rel}`;
+        return `import * as __seaHooksClient from ${JSON.stringify(spec)};`;
+      })()
+    : '';
+
   return [
     `// Auto-generated by @sea/router. Do not edit manually.`,
     `import { createRouter, readHydrationState } from '@sea/router';`,
     `import { manifest } from 'virtual:sea-routes';`,
+    ...(hooksImportLine ? [hooksImportLine] : []),
     ``,
     `export const router = createRouter({`,
     `  manifest,`,
+    ...(options.hooksClientFile ? [`  hooks: __seaHooksClient,`] : []),
     `  hydrationState: typeof window !== 'undefined' ? readHydrationState() : undefined,`,
     `});`,
     `if (import.meta.hot) {`,
@@ -856,7 +1049,7 @@ export function generateRouteTypes(discovered: DiscoveredRoutes): string {
 
 /**
  * Generates per-route `$types.d.ts` definitions under `.sea/types/...`
- * mirroring SvelteKit's `$types` ergonomics (`PageServerLoad`, `PageData`, `Actions`, `ActionData`, `RequestHandler`).
+ * mirroring SvelteKit's `$types` ergonomics (`PageServerLoad`, `LayoutServerLoad`, `ParentData`, `PageData`, `Actions`, `ActionData`, `RequestHandler`).
  */
 export function generatePerRouteTypes(
   discovered: DiscoveredRoutes,
@@ -873,50 +1066,164 @@ export function generatePerRouteTypes(
     return `{ ${names.map((n) => `${n}: string`).join('; ')} }`;
   };
 
+  const toRelImport = (fromOutPath: string, targetFile: string): string => {
+    const rel = path
+      .relative(path.dirname(path.join(root, fromOutPath)), targetFile)
+      .replace(/\\/g, '/')
+      .replace(/\.(ts|mts|js|mjs)$/, '');
+    return rel.startsWith('.') ? rel : `./${rel}`;
+  };
+
+  const emitLoadHelpers = (): string[] => [
+    `// Auto-generated per-route $types by @sea/router`,
+    `import type { RequestEvent, ServerLoadEvent } from '@sea/server/kit';`,
+    `type __SeaEmptyObj = Record<never, never>;`,
+    `type __SeaNormalizeLoad<T> = T extends Record<string, unknown> ? T : __SeaEmptyObj;`,
+    `type __SeaInferLoad<M> = M extends { load: (...args: any[]) => infer R } ? __SeaNormalizeLoad<Awaited<R>> : M extends { loader: (...args: any[]) => infer R2 } ? __SeaNormalizeLoad<Awaited<R2>> : __SeaEmptyObj;`,
+  ];
+
+  const layoutDirsCovered = new Set<string>();
+
   for (const item of discovered.routes) {
+    const itemDirAbs = path.dirname(item.filePath);
     const dirRel = path.dirname(path.relative(root, item.filePath).replace(/\\/g, '/'));
     const outPath = `.sea/types/${dirRel === '.' ? '' : `${dirRel}/`}$types.d.ts`;
     const paramsType = buildParamsType(item.segments);
-    const serverFileRel = item.serverFile
-      ? path
-          .relative(
-            path.dirname(path.join(root, outPath)),
-            item.serverFile
-          )
-          .replace(/\\/g, '/')
-          .replace(/\.(ts|mts|js|mjs)$/, '')
-      : null;
+    const serverFileRel = item.serverFile ? toRelImport(outPath, item.serverFile) : null;
 
     const lines: string[] = [
-      `// Auto-generated per-route $types by @sea/router`,
-      `import type { RequestEvent } from '@sea/server/kit';`,
+      ...emitLoadHelpers(),
       `export type RouteParams = ${paramsType};`,
-      `export type PageServerLoadEvent = RequestEvent<RouteParams, ${JSON.stringify(item.fullPath)}>;`,
-      `export type PageServerLoad<T = Record<string, unknown>> = (event: PageServerLoadEvent) => T | Promise<T>;`,
     ];
+
+    const layoutModuleNames: string[] = [];
+    for (let i = 0; i < item.layoutServerFiles.length; i++) {
+      const lsf = item.layoutServerFiles[i]!;
+      const modName = `LayoutServer${i}`;
+      layoutModuleNames.push(modName);
+      lines.push(`import type * as ${modName} from ${JSON.stringify(toRelImport(outPath, lsf))};`);
+    }
+
+    const parentDataExpr =
+      layoutModuleNames.length > 0
+        ? layoutModuleNames.map((n) => `__SeaInferLoad<typeof ${n}>`).join(' & ')
+        : '__SeaEmptyObj';
+
+    lines.push(`export type ParentData = ${parentDataExpr};`);
+
+    const selfLayoutIdx = item.layoutServerFiles.findIndex(
+      (lsf) => path.dirname(lsf) === itemDirAbs
+    );
+    if (selfLayoutIdx !== -1) {
+      layoutDirsCovered.add(itemDirAbs);
+      const ancestorNames = layoutModuleNames.slice(0, selfLayoutIdx);
+      const layoutParentExpr =
+        ancestorNames.length > 0
+          ? ancestorNames.map((n) => `__SeaInferLoad<typeof ${n}>`).join(' & ')
+          : '__SeaEmptyObj';
+      lines.push(`export type LayoutParentData = ${layoutParentExpr};`);
+      lines.push(
+        `export type LayoutServerLoadEvent = ServerLoadEvent<RouteParams, LayoutParentData, ${JSON.stringify(item.fullPath)}>;`
+      );
+      lines.push(
+        `export type LayoutServerLoad<T = Record<string, unknown>> = (event: LayoutServerLoadEvent) => T | Promise<T>;`
+      );
+      lines.push(
+        `export type LayoutData = LayoutParentData & __SeaInferLoad<typeof ${layoutModuleNames[selfLayoutIdx]!}>;`
+      );
+    } else {
+      lines.push(`export type LayoutParentData = ParentData;`);
+      lines.push(
+        `export type LayoutServerLoadEvent = ServerLoadEvent<RouteParams, LayoutParentData, ${JSON.stringify(item.fullPath)}>;`
+      );
+      lines.push(
+        `export type LayoutServerLoad<T = Record<string, unknown>> = (event: LayoutServerLoadEvent) => T | Promise<T>;`
+      );
+      lines.push(`export type LayoutData = ParentData;`);
+    }
+
+    lines.push(
+      `export type PageServerLoadEvent = ServerLoadEvent<RouteParams, ParentData, ${JSON.stringify(item.fullPath)}>;`
+    );
+    lines.push(
+      `export type PageServerLoad<T = Record<string, unknown>> = (event: PageServerLoadEvent) => T | Promise<T>;`
+    );
 
     if (serverFileRel) {
       lines.push(`import type * as ServerModule from ${JSON.stringify(serverFileRel)};`);
       lines.push(
-        `export type PageData = ServerModule extends { load: (...args: any[]) => infer R } ? Awaited<R> : ServerModule extends { loader: (...args: any[]) => infer R2 } ? Awaited<R2> : Record<string, unknown>;`
+        layoutModuleNames.length > 0
+          ? `export type PageData = ParentData & __SeaInferLoad<typeof ServerModule>;`
+          : `export type PageData = __SeaInferLoad<typeof ServerModule>;`
       );
       lines.push(
         `export type ActionData = ServerModule extends { actions: Record<string, (...args: any[]) => infer AR> } ? Awaited<AR> : unknown;`
       );
     } else {
-      lines.push(`export type PageData = Record<string, unknown>;`);
+      lines.push(
+        layoutModuleNames.length > 0
+          ? `export type PageData = ParentData;`
+          : `export type PageData = Record<string, unknown>;`
+      );
       lines.push(`export type ActionData = unknown;`);
     }
 
     lines.push(
-      `export type Action<T = unknown> = (event: PageServerLoadEvent) => T | Promise<T>;`
+      `export type Action<T = unknown> = (event: RequestEvent<RouteParams, ${JSON.stringify(item.fullPath)}>) => T | Promise<T>;`
     );
     lines.push(`export type Actions = Record<string, Action>;`);
     lines.push(
-      `export type RequestHandler = (event: PageServerLoadEvent) => Response | Promise<Response>;`
+      `export type RequestHandler = (event: RequestEvent<RouteParams, ${JSON.stringify(item.fullPath)}>) => Response | Promise<Response>;`
     );
 
     files[outPath] = lines.join('\n') + '\n';
+  }
+
+  // Emit $types.d.ts for layout.server.ts directories that have no direct page file in the same folder
+  for (const item of discovered.routes) {
+    for (let i = 0; i < item.layoutServerFiles.length; i++) {
+      const lsf = item.layoutServerFiles[i]!;
+      const lsfDirAbs = path.dirname(lsf);
+      if (layoutDirsCovered.has(lsfDirAbs)) continue;
+      layoutDirsCovered.add(lsfDirAbs);
+
+      const dirRel = path.relative(root, lsfDirAbs).replace(/\\/g, '/');
+      const outPath = `.sea/types/${dirRel === '.' || !dirRel ? '' : `${dirRel}/`}$types.d.ts`;
+      if (files[outPath]) continue;
+
+      const chainUpToSelf = item.layoutServerFiles.slice(0, i + 1);
+      const lines: string[] = [
+        ...emitLoadHelpers(),
+        `export type RouteParams = Record<string, string>;`,
+      ];
+      const modNames: string[] = [];
+      for (let j = 0; j < chainUpToSelf.length; j++) {
+        const modName = `LayoutServer${j}`;
+        modNames.push(modName);
+        lines.push(
+          `import type * as ${modName} from ${JSON.stringify(toRelImport(outPath, chainUpToSelf[j]!))};`
+        );
+      }
+      const ancestorExpr =
+        modNames.length > 1
+          ? modNames
+              .slice(0, -1)
+              .map((n) => `__SeaInferLoad<typeof ${n}>`)
+              .join(' & ')
+          : '__SeaEmptyObj';
+      lines.push(`export type LayoutParentData = ${ancestorExpr};`);
+      lines.push(`export type ParentData = LayoutParentData;`);
+      lines.push(
+        `export type LayoutServerLoadEvent = ServerLoadEvent<RouteParams, LayoutParentData, string | null>;`
+      );
+      lines.push(
+        `export type LayoutServerLoad<T = Record<string, unknown>> = (event: LayoutServerLoadEvent) => T | Promise<T>;`
+      );
+      lines.push(
+        `export type LayoutData = LayoutParentData & __SeaInferLoad<typeof ${modNames[modNames.length - 1]!}>;`
+      );
+      files[outPath] = lines.join('\n') + '\n';
+    }
   }
 
   for (const ep of discovered.endpoints) {

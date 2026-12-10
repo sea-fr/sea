@@ -52,7 +52,7 @@ export function template(html: string, isSvg = false): () => DocumentFragment {
       tmpl = document.createElement('template');
       tmpl.innerHTML = html;
     }
-    return tmpl.content.cloneNode(true) as DocumentFragment;
+    return document.importNode(tmpl.content, true);
   };
 }
 
@@ -124,7 +124,7 @@ export function rawHtml(anchor: Node, getHtml: () => unknown): void {
     if (html) {
       const tmpl = document.createElement('template');
       tmpl.innerHTML = html;
-      anchor.parentNode?.insertBefore(tmpl.content, anchor);
+      anchor.parentNode?.insertBefore(document.importNode(tmpl.content, true), anchor);
     }
   });
 }

@@ -5,6 +5,7 @@ import {
   effect,
   getOwner,
   handleOwnerError,
+  isReactive,
   onCleanup,
   runWithOwner,
   signal,
@@ -22,7 +23,8 @@ import {
 import { moveRangeBefore, removeInclusiveRange, removeRange } from './template';
 import {
   attachTransitionOwner,
-  captureFlipRects,
+  captureItemFlipRects,
+  hasActiveOutros,
   hasBlockOutros,
   playFlipAnimations,
   runBlockOutros,
@@ -145,11 +147,13 @@ export function ifBlock(
 interface KeyedItemRecord<T> {
   key: unknown;
   itemSig: Signal<T>;
-  indexSig: Signal<number>;
+  indexSig: Signal<number> | null;
   start: Comment;
   end: Comment;
   owner: Owner;
 }
+
+const EMPTY_LIST: readonly never[] = [];
 
 /**
  * Computes indices of the Longest Increasing Subsequence of `arr` (ignoring entries `<= 0`).
@@ -212,6 +216,7 @@ export function eachBlock<T>(
   }
 
   const parentOwner = getOwner();
+  const needsIndexSig = renderItem.length >= 2;
   let currentItems: KeyedItemRecord<T>[] = [];
   let elseOwner: Owner | null = null;
   let isInitialHydrate = matchedStart !== null;
@@ -235,31 +240,64 @@ export function eachBlock<T>(
     }
     exitingRanges.clear();
 
-    if (immediate) {
-      for (let i = 0; i < currentItems.length; i++) {
-        disposeOwner(currentItems[i]!.owner);
+    const prev = currentItems;
+    if (prev.length === 0) return;
+
+    if (!immediate && hasActiveOutros()) {
+      let anyOutro = false;
+      for (let i = 0; i < prev.length; i++) {
+        if (hasBlockOutros(prev[i]!.owner)) {
+          anyOutro = true;
+          break;
+        }
       }
-      currentItems = [];
-      removeRange(listStart, anchor);
-      return;
+      if (anyOutro) {
+        currentItems = [];
+        for (let i = 0; i < prev.length; i++) {
+          removeItem(prev[i]!);
+        }
+        return;
+      }
     }
 
-    const prev = currentItems;
     currentItems = [];
     for (let i = 0; i < prev.length; i++) {
-      removeItem(prev[i]!);
+      disposeOwner(prev[i]!.owner);
+    }
+
+    const parent = anchor.parentNode;
+    if (
+      parent &&
+      parent.nodeType === 1 &&
+      listStart.parentNode === parent &&
+      listStart.previousSibling === null &&
+      anchor.nextSibling === null
+    ) {
+      parent.textContent = '';
+      parent.appendChild(listStart);
+      parent.appendChild(anchor);
+    } else {
+      removeRange(listStart, anchor);
     }
   };
 
-  const mountItem = (item: T, index: number, key: unknown, refNode: Node): KeyedItemRecord<T> => {
+  const mountItem = (
+    item: T,
+    index: number,
+    key: unknown,
+    refNode: Node,
+    parent: Node | null
+  ): KeyedItemRecord<T> => {
     const itemSig = signal(item);
-    const indexSig = signal(index);
+    const indexSig = needsIndexSig ? signal(index) : null;
     const itemOwner = createOwner(parentOwner, false);
-    attachTransitionOwner(parentOwner, itemOwner);
     const start = document.createComment('');
     const end = document.createComment('');
-    const frag = runWithOwner(itemOwner, () => renderItem(itemSig, indexSig));
-    const parent = refNode.parentNode;
+    const frag = runWithOwner(itemOwner, () =>
+      needsIndexSig
+        ? renderItem(itemSig, indexSig!)
+        : (renderItem as (item: Signal<T>) => Node)(itemSig)
+    );
     if (parent) {
       parent.insertBefore(start, refNode);
       parent.insertBefore(frag, refNode);
@@ -290,22 +328,18 @@ export function eachBlock<T>(
 
   effect(() => {
     const rawList = getList();
-    const nextList = rawList ? (Array.isArray(rawList) ? rawList : Array.from(rawList)) : [];
+    if (isReactive(rawList)) {
+      Object.keys(rawList as object);
+      if (Array.isArray(rawList)) {
+        for (let i = 0; i < rawList.length; i++) {
+          void rawList[i];
+        }
+      }
+    }
+    const nextList = rawList ? (Array.isArray(rawList) ? rawList : Array.from(rawList)) : EMPTY_LIST;
 
     untrack(() => {
       const nextLen = nextList.length;
-
-      // Compute keys (if unkeyed, reconcile by index)
-      const nextKeys: unknown[] = new Array(nextLen);
-      if (getKey) {
-        for (let i = 0; i < nextLen; i++) {
-          nextKeys[i] = getKey(nextList[i]!, i);
-        }
-      } else {
-        for (let i = 0; i < nextLen; i++) {
-          nextKeys[i] = i;
-        }
-      }
 
       if (isInitialHydrate) {
         isInitialHydrate = false;
@@ -329,20 +363,25 @@ export function eachBlock<T>(
         if (pairs.length === nextLen) {
           const mounted: KeyedItemRecord<T>[] = new Array(nextLen);
           for (let i = 0; i < nextLen; i++) {
+            const item = nextList[i]!;
+            const key = getKey ? getKey(item, i) : i;
             const [itemStart, itemEnd] = pairs[i]!;
-            const itemSig = signal(nextList[i]!);
-            const indexSig = signal(i);
+            const itemSig = signal(item);
+            const indexSig = needsIndexSig ? signal(i) : null;
             const itemOwner = createOwner(parentOwner, false);
-            attachTransitionOwner(parentOwner, itemOwner);
             const frag = withHydrationScope(itemStart, itemEnd, () =>
-              runWithOwner(itemOwner, () => renderItem(itemSig, indexSig))
+              runWithOwner(itemOwner, () =>
+                needsIndexSig
+                  ? renderItem(itemSig, indexSig!)
+                  : (renderItem as (item: Signal<T>) => Node)(itemSig)
+              )
             );
             if (!isHydrateHandle(frag)) {
               removeRange(itemStart, itemEnd);
               itemEnd.parentNode?.insertBefore(frag, itemEnd);
             }
             mounted[i] = {
-              key: nextKeys[i],
+              key,
               itemSig,
               indexSig,
               start: itemStart,
@@ -359,7 +398,7 @@ export function eachBlock<T>(
 
       // Empty list -> clear items and show `:else` if provided
       if (nextLen === 0) {
-        if (currentItems.length > 0) {
+        if (currentItems.length > 0 || exitingRanges.size > 0) {
           disposeAllItems();
         }
         if (renderElse && !elseOwner) {
@@ -376,16 +415,52 @@ export function eachBlock<T>(
       }
 
       const oldLen = currentItems.length;
+      const parent = anchor.parentNode;
+
+      // Fast-path: mount from empty list without allocating nextKeys or FLIP maps
       if (oldLen === 0) {
         const mounted: KeyedItemRecord<T>[] = new Array(nextLen);
         for (let i = 0; i < nextLen; i++) {
-          mounted[i] = mountItem(nextList[i]!, i, nextKeys[i], anchor);
+          const item = nextList[i]!;
+          mounted[i] = mountItem(item, i, getKey ? getKey(item, i) : i, anchor, parent);
         }
         currentItems = mounted;
         return;
       }
 
-      const beforeRects = captureFlipRects(currentItems.map((it) => it.owner));
+      // Fast-path: unkeyed lists reconcile directly by index
+      if (!getKey) {
+        const beforeRects = captureItemFlipRects(currentItems);
+        batch(() => {
+          const shared = oldLen < nextLen ? oldLen : nextLen;
+          for (let i = 0; i < shared; i++) {
+            currentItems[i]!.itemSig.set(nextList[i]!);
+          }
+          if (nextLen > oldLen) {
+            const result = currentItems.slice();
+            result.length = nextLen;
+            for (let i = oldLen; i < nextLen; i++) {
+              result[i] = mountItem(nextList[i]!, i, i, anchor, parent);
+            }
+            currentItems = result;
+          } else if (nextLen < oldLen) {
+            for (let i = nextLen; i < oldLen; i++) {
+              removeItem(currentItems[i]!);
+            }
+            currentItems = currentItems.slice(0, nextLen);
+          }
+        });
+        if (beforeRects) playFlipAnimations(beforeRects);
+        return;
+      }
+
+      // Keyed reconciliation
+      const nextKeys: unknown[] = new Array(nextLen);
+      for (let i = 0; i < nextLen; i++) {
+        nextKeys[i] = getKey(nextList[i]!, i);
+      }
+
+      const beforeRects = captureItemFlipRects(currentItems);
 
       batch(() => {
         let start = 0;
@@ -397,7 +472,7 @@ export function eachBlock<T>(
           const oldRec = currentItems[start]!;
           if (!Object.is(oldRec.key, nextKeys[start])) break;
           oldRec.itemSig.set(nextList[start]!);
-          oldRec.indexSig.set(start);
+          if (oldRec.indexSig) oldRec.indexSig.set(start);
           start++;
         }
 
@@ -406,9 +481,14 @@ export function eachBlock<T>(
           const oldRec = currentItems[oldEnd]!;
           if (!Object.is(oldRec.key, nextKeys[newEnd])) break;
           oldRec.itemSig.set(nextList[newEnd]!);
-          oldRec.indexSig.set(newEnd);
+          if (oldRec.indexSig) oldRec.indexSig.set(newEnd);
           oldEnd--;
           newEnd--;
+        }
+
+        // Fast-path: no structural changes (all keys matched in prefix/suffix)
+        if (start > oldEnd && start > newEnd) {
+          return;
         }
 
         const result: KeyedItemRecord<T>[] = new Array(nextLen);
@@ -423,7 +503,7 @@ export function eachBlock<T>(
         if (start > oldEnd) {
           const refNode = newEnd + 1 < nextLen ? result[newEnd + 1]!.start : anchor;
           for (let i = start; i <= newEnd; i++) {
-            result[i] = mountItem(nextList[i]!, i, nextKeys[i], refNode);
+            result[i] = mountItem(nextList[i]!, i, nextKeys[i], refNode, parent);
           }
           currentItems = result;
           return;
@@ -457,20 +537,19 @@ export function eachBlock<T>(
             const relIdx = newIdx - start;
             newIndexToOldIndex[relIdx] = i + 1;
             oldRec.itemSig.set(nextList[newIdx]!);
-            oldRec.indexSig.set(newIdx);
+            if (oldRec.indexSig) oldRec.indexSig.set(newIdx);
             reusedByNewIndex[relIdx] = oldRec;
             keyToNewIndex.delete(oldRec.key);
           }
         }
 
         const lisSet = computeLisIndices(newIndexToOldIndex as unknown as number[]);
-        const parent = anchor.parentNode;
 
         for (let i = toPatchCount - 1; i >= 0; i--) {
           const nextIdx = start + i;
           const refNode = nextIdx + 1 < nextLen ? result[nextIdx + 1]!.start : anchor;
           if (newIndexToOldIndex[i] === 0) {
-            result[nextIdx] = mountItem(nextList[nextIdx]!, nextIdx, nextKeys[nextIdx], refNode);
+            result[nextIdx] = mountItem(nextList[nextIdx]!, nextIdx, nextKeys[nextIdx], refNode, parent);
           } else {
             const rec = reusedByNewIndex[i]!;
             result[nextIdx] = rec;
@@ -483,7 +562,7 @@ export function eachBlock<T>(
         currentItems = result;
       });
 
-      playFlipAnimations(beforeRects);
+      if (beforeRects) playFlipAnimations(beforeRects);
     });
   });
 }

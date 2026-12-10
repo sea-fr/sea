@@ -182,16 +182,80 @@ export function createCoreRouterFromManifest(
   const prefetchControllers = new Set<AbortController>();
   const routeDependencies = new Map<string, Set<string>>();
 
+  const originStr = (): string =>
+    win?.location?.origin && win.location.origin !== 'null'
+      ? win.location.origin
+      : 'http://localhost';
+
   const toLoaderCacheKey = (route: CompiledRouteRecord, loc: RouteLocation): string =>
     `${route.id}::${loc.pathname}${loc.search}`;
 
   const buildLoaderUrl = (loc: RouteLocation): URL => {
-    const origin =
-      win?.location?.origin && win.location.origin !== 'null'
-        ? win.location.origin
-        : 'http://localhost';
     const basePrefix = currentManifest.base === '/' ? '' : currentManifest.base;
-    return new URL(`${basePrefix}${loc.fullPath}`, origin);
+    return new URL(`${basePrefix}${loc.fullPath}`, originStr());
+  };
+
+  let hooksInitPromise: Promise<void> | null = null;
+  const ensureHooksInit = async (): Promise<void> => {
+    const init = options.hooks?.init;
+    if (!init) return;
+    if (!hooksInitPromise) {
+      hooksInitPromise = Promise.resolve(init()).catch((err) => {
+        hooksInitPromise = null;
+        throw err;
+      });
+    }
+    await hooksInitPromise;
+  };
+
+  const doFetch = (targetUrl: string, init: RequestInit): Promise<Response> => {
+    const hf = options.hooks?.handleFetch;
+    if (!hf) return fetch(targetUrl, init);
+    return Promise.resolve(
+      hf({ request: new Request(new URL(targetUrl, originStr()).href, init), fetch })
+    );
+  };
+
+  const formatClientError = async (
+    err: unknown,
+    url?: URL,
+    routeId?: string | null
+  ): Promise<unknown> => {
+    const he = options.hooks?.handleError;
+    if (!he) return err;
+    const status =
+      typeof (err as { status?: unknown })?.status === 'number'
+        ? (err as { status: number }).status
+        : 500;
+    try {
+      const shaped = await he({
+        error: err,
+        status,
+        message: err instanceof Error ? err.message : String(err),
+        url,
+        routeId,
+      });
+      return shaped && typeof shaped === 'object' ? shaped : err;
+    } catch {
+      return err;
+    }
+  };
+
+  const commitNavError = async (
+    myToken: number,
+    err: unknown,
+    loc: RouteLocation,
+    routeId?: string | null
+  ): Promise<unknown> => {
+    const formatted = await formatClientError(err, buildLoaderUrl(loc), routeId);
+    if (myToken === navCounter && !disposed) {
+      batch(() => {
+        errorSignal.set(formatted);
+        navigatingSignal.set(false);
+        revalidatingSignal.set(false);
+      });
+    }
+    return formatted;
   };
 
   const resolveComponentEntry = async (
@@ -310,6 +374,15 @@ export function createCoreRouterFromManifest(
       if (pageGuard) guards.add(pageGuard);
     }
     return Array.from(guards);
+  };
+
+  const getLayoutLoaders = (route: CompiledRouteRecord): RouteLoader[] => {
+    const out: RouteLoader[] = [];
+    for (const layout of route.layoutChain) {
+      const fn = moduleMetaCache.get(layout.id)?.loader;
+      if (fn) out.push(fn);
+    }
+    return out;
   };
 
   const getEffectiveLoader = (route: CompiledRouteRecord): RouteLoader | undefined => {
@@ -562,12 +635,13 @@ export function createCoreRouterFromManifest(
         continue;
       }
 
-      // 2. Run server & client data loaders (checking explicit prefetch cache first unless bypassing)
+      // 2. Run server, layout, & client data loaders (checking explicit prefetch cache first unless bypassing)
       const loader = getEffectiveLoader(candidateMatch.route);
+      const layoutLoaders = getLayoutLoaders(candidateMatch.route);
       const hasServerLoader = Boolean(candidateMatch.route.hasServerLoader);
       let data: unknown = undefined;
 
-      if (hasServerLoader || loader) {
+      if (hasServerLoader || loader || layoutLoaders.length > 0) {
         const cacheKey = toLoaderCacheKey(candidateMatch.route, candidateMatch.location);
         if (bypassCache) {
           prefetchDataCache.delete(cacheKey);
@@ -590,7 +664,7 @@ export function createCoreRouterFromManifest(
             const dataUrl = `${basePrefix}${cleanPath}/__data.json${candidateMatch.location.search}`;
             const origin = win?.location?.origin && win.location.origin !== 'null' ? win.location.origin : '';
             const fullUrl = origin ? new URL(dataUrl, origin).href : dataUrl;
-            const resp = await fetch(fullUrl, {
+            const resp = await doFetch(fullUrl, {
               method: 'GET',
               headers: {
                 Accept: 'application/json',
@@ -619,7 +693,7 @@ export function createCoreRouterFromManifest(
             serverData = payload?.data;
           }
 
-          if (!loader) {
+          if (!loader && layoutLoaders.length === 0) {
             return { kind: 'data', data: serverData };
           }
 
@@ -630,24 +704,53 @@ export function createCoreRouterFromManifest(
             routeDeps.add(tagOrUrl instanceof URL ? tagOrUrl.href : String(tagOrUrl));
           };
 
+          const loaderUrl = buildLoaderUrl(candidateMatch.location);
+          const parentAcc: Record<string, unknown> =
+            serverData !== null && typeof serverData === 'object' && !Array.isArray(serverData)
+              ? { ...(serverData as Record<string, unknown>) }
+              : {};
+
+          for (const layoutLoader of layoutLoaders) {
+            const snap = { ...parentAcc };
+            const layoutOut = await raceWithAbort(
+              layoutLoader({
+                params: candidateMatch.params,
+                query: candidateMatch.query,
+                url: loaderUrl,
+                signal: signalArg,
+                routeId: candidateMatch.route.id,
+                depends,
+                parent: async () => snap,
+              }),
+              signalArg
+            );
+            if (layoutOut !== null && typeof layoutOut === 'object' && !Array.isArray(layoutOut)) {
+              Object.assign(parentAcc, layoutOut as Record<string, unknown>);
+            }
+          }
+
+          if (!loader) {
+            routeDependencies.set(cacheKey, routeDeps);
+            return { kind: 'data', data: parentAcc };
+          }
+
+          const finalParentSnap = { ...parentAcc };
           const clientData = await raceWithAbort(
             loader({
               params: candidateMatch.params,
               query: candidateMatch.query,
-              url: buildLoaderUrl(candidateMatch.location),
+              url: loaderUrl,
               signal: signalArg,
               routeId: candidateMatch.route.id,
               depends,
+              parent: async () => finalParentSnap,
             }),
             signalArg
           );
           routeDependencies.set(cacheKey, routeDeps);
 
           if (
-            hasServerLoader &&
-            serverData !== null &&
-            typeof serverData === 'object' &&
-            !Array.isArray(serverData) &&
+            (hasServerLoader || layoutLoaders.length > 0) &&
             clientData !== null &&
             typeof clientData === 'object' &&
             !Array.isArray(clientData)
@@ -655,13 +758,16 @@ export function createCoreRouterFromManifest(
             return {
               kind: 'data',
               data: {
-                ...(serverData as Record<string, unknown>),
+                ...parentAcc,
                 ...(clientData as Record<string, unknown>),
               },
             };
           }
 
-          return { kind: 'data', data: clientData !== undefined ? clientData : serverData };
+          return {
+            kind: 'data',
+            data: clientData !== undefined ? clientData : (layoutLoaders.length > 0 ? parentAcc : serverData),
+          };
         };
 
         try {
@@ -691,10 +797,18 @@ export function createCoreRouterFromManifest(
           if (signalArg.aborted || isAbortError(err) || myToken !== navCounter || disposed) {
             return { kind: 'aborted' };
           }
+          const formattedErr = await formatClientError(
+            err,
+            buildLoaderUrl(candidateMatch.location),
+            candidateMatch.route.id
+          );
+          if (myToken !== navCounter || disposed) {
+            return { kind: 'aborted' };
+          }
           return {
             kind: 'loader-error',
             match: candidateMatch,
-            error: err,
+            error: formattedErr,
             replace: effectiveReplace,
           };
         }
@@ -727,8 +841,10 @@ export function createCoreRouterFromManifest(
     // Synchronous fast path for simple sync routes without guards or loaders
     if (
       !hasUnresolvedLazy(prelimMatch.route) &&
+      !prelimMatch.route.hasServerLoader &&
       getEffectiveGuards(prelimMatch.route).length === 0 &&
-      !getEffectiveLoader(prelimMatch.route)
+      !getEffectiveLoader(prelimMatch.route) &&
+      getLayoutLoaders(prelimMatch.route).length === 0
     ) {
       commitRoute(
         { ...prelimMatch, resolved: getResolvedComponents(prelimMatch.route) },
@@ -766,10 +882,7 @@ export function createCoreRouterFromManifest(
       commitRoute(result.match, result.redirected ? 'replace' : 'pop');
     } catch (err) {
       if (myToken === navCounter && !disposed) {
-        batch(() => {
-          errorSignal.set(err);
-          navigatingSignal.set(false);
-        });
+        await commitNavError(myToken, err, location, prelimMatch.route.id);
       }
     } finally {
       if (activeAbortController === controller) {
@@ -917,10 +1030,7 @@ export function createCoreRouterFromManifest(
           return false;
         }
         if (myToken === navCounter && !disposed && errorSignal.peek() !== err) {
-          batch(() => {
-            errorSignal.set(err);
-            navigatingSignal.set(false);
-          });
+          throw await commitNavError(myToken, err, targetLoc);
         }
         throw err;
       } finally {
@@ -1090,11 +1200,7 @@ export function createCoreRouterFromManifest(
           return false;
         }
         if (myToken === navCounter && !disposed && errorSignal.peek() !== err) {
-          batch(() => {
-            errorSignal.set(err);
-            navigatingSignal.set(false);
-            revalidatingSignal.set(false);
-          });
+          throw await commitNavError(myToken, err, current.location, current.route.id);
         }
         throw err;
       } finally {
@@ -1229,11 +1335,7 @@ export function createCoreRouterFromManifest(
         let redirectLocation: string | undefined;
 
         if (submitOpts.onAction) {
-          const origin =
-            win?.location?.origin && win.location.origin !== 'null'
-              ? win.location.origin
-              : 'http://localhost';
-          const url = new URL(formAction ?? history.currentLocation().fullPath, origin);
+          const url = new URL(formAction ?? history.currentLocation().fullPath, originStr());
           result = await submitOpts.onAction({
             formData,
             url,
@@ -1241,7 +1343,7 @@ export function createCoreRouterFromManifest(
           });
         } else if (typeof fetch === 'function') {
           const targetUrl = formAction ?? history.currentLocation().fullPath;
-          const resp = await fetch(targetUrl, {
+          const resp = await doFetch(targetUrl, {
             method: formMethod.toUpperCase(),
             headers: {
               Accept: 'application/json',
@@ -1325,6 +1427,13 @@ export function createCoreRouterFromManifest(
           batch(() => {
             submittingSignal.set(false);
           });
+          if (!isAbortError(err)) {
+            throw await formatClientError(
+              err,
+              buildLoaderUrl(current.location),
+              current.route.id
+            );
+          }
         }
         throw err;
       }
@@ -1335,6 +1444,9 @@ export function createCoreRouterFromManifest(
       if (readyPromise) return readyPromise;
 
       readyPromise = (async () => {
+        if (options.hooks?.init) {
+          await ensureHooksInit();
+        }
         const current = routeSignal.peek();
         if (initialReadyDone) {
           if (!hasUnresolvedLazy(current.route) && current.resolved) {
@@ -1530,6 +1642,20 @@ export function query(key?: string): RouteQuery | string | string[] | undefined 
  */
 export function loaderData<T = unknown>(): T {
   return currentRoute().data as T;
+}
+
+/**
+ * Reactive accessor returning the loaded route data (alias for `loaderData`).
+ */
+export function useRouteData<T = unknown>(): T {
+  return currentRoute().data as T;
+}
+
+/**
+ * Reactive accessor returning parent layout and route data inherited down the route tree.
+ */
+export function useParentData<T = Record<string, unknown>>(): T {
+  return (currentRoute().data ?? {}) as T;
 }
 
 /**

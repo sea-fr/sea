@@ -72,18 +72,41 @@ describe('@sea/router — .server.ts Discovery, Client Isolation, /__data.json &
     expect(serverManifest).toContain('/src/pages/api/posts.ts');
     expect(serverManifest).toContain('/src/hooks.server.ts');
 
-    // Per-route $types generation
+    // Per-route $types generation with cascading ParentData & ServerLoadEvent
     const typesMap = generatePerRouteTypes(discovered, { projectRoot: root });
     const userTypes = typesMap['.sea/types/src/pages/users/$types.d.ts'];
     expect(userTypes).toContain('export type RouteParams = { id: string }');
+    expect(userTypes).toContain('export type ParentData');
+    expect(userTypes).toContain('ServerLoadEvent<RouteParams, ParentData, "/users/:id">');
     expect(userTypes).toContain('export type PageServerLoad');
-    expect(userTypes).toContain('export type PageData');
+    expect(userTypes).toContain('export type PageData = ParentData &');
     expect(userTypes).toContain('export type ActionData');
+    const rootTypes = typesMap['.sea/types/src/pages/$types.d.ts'];
+    expect(rootTypes).toContain('export type LayoutServerLoad');
+    expect(rootTypes).toContain('export type LayoutData');
+
+    // Intermediate layout-only directory (no direct page file inside folder) still gets $types.d.ts
+    const nestedRoot = makeTempProject({
+      'src/pages/layout.server.ts': 'export const load = async () => ({ viewer: "Ada" });',
+      'src/pages/admin/layout.server.ts': 'export const load = async () => ({ role: "superadmin" });',
+      'src/pages/admin/audit/logs.sea': '<template><h1>Logs</h1></template>',
+      'src/pages/admin/audit/logs.server.ts': 'export const load = async ({ parent }) => ({ p: await parent() });',
+    });
+    const nestedDiscovered = discoverRoutes({ root: nestedRoot });
+    const nestedTypes = generatePerRouteTypes(nestedDiscovered, { projectRoot: nestedRoot });
+    const adminLayoutTypes = nestedTypes['.sea/types/src/pages/admin/$types.d.ts'];
+    expect(adminLayoutTypes).toBeDefined();
+    expect(adminLayoutTypes).toContain('export type LayoutParentData');
+    expect(adminLayoutTypes).toContain('export type LayoutServerLoad');
+    const logsTypes = nestedTypes['.sea/types/src/pages/admin/audit/$types.d.ts'];
+    expect(logsTypes).toContain('LayoutServer0');
+    expect(logsTypes).toContain('LayoutServer1');
   });
 
   it('fetches /__data.json for hasServerLoader routes during SPA navigation and handles ActionResult envelopes', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
+      const raw = String(input);
+      const url = raw.startsWith('http') ? `${new URL(raw).pathname}${new URL(raw).search}` : raw;
       if (url === '/users/42/__data.json') {
         return new Response(JSON.stringify({ type: 'data', data: { name: 'Rani', role: 'admin' } }), {
           status: 200,
@@ -166,7 +189,10 @@ describe('@sea/router — .server.ts Discovery, Client Isolation, /__data.json &
       await router.isReady();
       await router.navigate('/users/42');
       expect(router.currentRoute().data).toEqual({ name: 'Rani', role: 'admin' });
-      expect(fetchMock).toHaveBeenCalledWith('/users/42/__data.json', expect.any(Object));
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/\/users\/42\/__data\.json$/),
+        expect.any(Object)
+      );
 
       const fd = new FormData();
       fd.set('name', '');

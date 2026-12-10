@@ -423,10 +423,62 @@ export function parseTemplate(
 
   function readAttrName(): string {
     const start = pos;
-    while (pos < len && /[a-zA-Z0-9_:.\-|]/.test(content[pos]!)) {
+    while (pos < len && /[a-zA-Z0-9_:.\-|@]/.test(content[pos]!)) {
       pos++;
     }
     return content.slice(start, pos);
+  }
+
+  const XML_NAMESPACE_PREFIXES = new Set(['xmlns', 'xlink', 'xml']);
+
+  function checkInvalidDirectivePrefix(rawName: string, span: ReturnType<LineMap['spanAt']>): boolean {
+    if (rawName.startsWith(':')) {
+      const bare = rawName.slice(1);
+      const onMatch = /^on:?([a-zA-Z][\w|-]*)?$/.exec(bare);
+      let hint: string;
+      if (onMatch) {
+        const ev = onMatch[1] || 'click';
+        hint = `Use on${ev}={handler} or on:${ev}={handler} instead.`;
+      } else if (bare === 'bind') {
+        hint = 'Use bind:value={stateVar} (or bind:checked={flag}) instead.';
+      } else if (bare.startsWith('bind:')) {
+        hint = `Use "${bare}={stateVar}" without the leading ":".`;
+      } else if (bare === 'class') {
+        hint = 'Use class={expr} for dynamic classes or class:name={cond} for conditional class toggling.';
+      } else if (bare === 'style') {
+        hint = 'Use style={expr} or style:property={value} instead.';
+      } else if (bare === 'ref') {
+        hint = 'Use ref={elRef} or bind:this={elRef} instead.';
+      } else if (bare === 'key') {
+        hint = 'Key list items inside the {#each} header instead: {#each items as item (item.id)}.';
+      } else {
+        hint = `Use ${bare || 'attr'}={expr} for dynamic attributes (Sea does not use Vue-style ":" bindings).`;
+      }
+      diagnostics.push({
+        code: 'SEA212',
+        severity: 'error',
+        message: `Invalid leading ":" directive "${rawName}". Sea does not support ":"-prefixed directives.`,
+        file: filename,
+        span,
+        hint,
+      });
+      return true;
+    }
+
+    if (rawName.startsWith('@')) {
+      const ev = rawName.slice(1).split(/[.|]/)[0] || 'click';
+      diagnostics.push({
+        code: 'SEA212',
+        severity: 'error',
+        message: `Invalid "@" event directive "${rawName}". Sea does not use "@event" syntax.`,
+        file: filename,
+        span,
+        hint: `Use on:${ev}={handler} or on${ev}={handler} instead.`,
+      });
+      return true;
+    }
+
+    return false;
   }
 
   function parseInterpolatedAttrValue(
@@ -553,8 +605,22 @@ export function parseTemplate(
 
       if (!hasValue) {
         const span = lineMap.spanAt(abs(propStart), abs(pos));
+        if (checkInvalidDirectivePrefix(rawName, span)) {
+          continue;
+        }
         if (rawName.startsWith('bind:')) {
           const target = rawName.slice('bind:'.length);
+          if (!target) {
+            diagnostics.push({
+              code: 'SEA212',
+              severity: 'error',
+              message: `Incomplete "bind:" directive "${rawName}" is missing a property target.`,
+              file: filename,
+              span,
+              hint: 'Specify a target property, e.g. bind:value={text} or bind:this={elRef}.',
+            });
+            continue;
+          }
           if (!isValidJsIdentifier(target)) {
             diagnostics.push({
               code: 'SEA207',
@@ -579,11 +645,12 @@ export function parseTemplate(
           const [name = '', ...modifiers] = rest.split('|').filter(Boolean);
           if (!name) {
             diagnostics.push({
-              code: 'SEA207',
+              code: 'SEA212',
               severity: 'error',
-              message: `Action directive "${rawName}" requires an action name.`,
+              message: `Incomplete action directive "${rawName}" is missing an action name.`,
               file: filename,
               span,
+              hint: 'Specify an action function, e.g. use:tooltip={text}.',
             });
             continue;
           }
@@ -598,6 +665,17 @@ export function parseTemplate(
         }
         if (rawName.startsWith('class:')) {
           const className = rawName.slice('class:'.length);
+          if (!className) {
+            diagnostics.push({
+              code: 'SEA212',
+              severity: 'error',
+              message: `Incomplete "class:" directive "${rawName}" is missing a class name.`,
+              file: filename,
+              span,
+              hint: 'Specify a class name, e.g. class:active={isActive}.',
+            });
+            continue;
+          }
           if (!isValidJsIdentifier(className)) {
             diagnostics.push({
               code: 'SEA207',
@@ -619,6 +697,17 @@ export function parseTemplate(
         }
         if (rawName.startsWith('style:')) {
           const spec = parseStyleSpec(rawName.slice('style:'.length));
+          if (!spec.property) {
+            diagnostics.push({
+              code: 'SEA212',
+              severity: 'error',
+              message: `Incomplete "style:" directive "${rawName}" is missing a CSS property name.`,
+              file: filename,
+              span,
+              hint: 'Specify a CSS property, e.g. style:color={fg} or style:width.px={w}.',
+            });
+            continue;
+          }
           if (!isValidJsIdentifier(spec.property)) {
             diagnostics.push({
               code: 'SEA207',
@@ -640,6 +729,17 @@ export function parseTemplate(
         }
         if (rawName.startsWith('prop:')) {
           const propName = rawName.slice('prop:'.length);
+          if (!propName) {
+            diagnostics.push({
+              code: 'SEA212',
+              severity: 'error',
+              message: `Incomplete "prop:" directive "${rawName}" is missing a DOM property name.`,
+              file: filename,
+              span,
+              hint: 'Specify a DOM property, e.g. prop:disabled={isDisabled}.',
+            });
+            continue;
+          }
           if (!isValidJsIdentifier(propName)) {
             diagnostics.push({
               code: 'SEA207',
@@ -668,6 +768,17 @@ export function parseTemplate(
           const prefix = rawName.slice(0, colonIdx);
           const rest = rawName.slice(colonIdx + 1);
           const [name = '', ...modifiers] = rest.split('|').filter(Boolean);
+          if (!name) {
+            diagnostics.push({
+              code: 'SEA212',
+              severity: 'error',
+              message: `Incomplete "${prefix}:" directive "${rawName}" is missing a transition name.`,
+              file: filename,
+              span,
+              hint: `Specify a transition function, e.g. ${prefix}:fade={{ duration: 200 }}.`,
+            });
+            continue;
+          }
           props.push({
             kind: 'transition',
             direction: prefix === 'in' ? 'in' : prefix === 'out' ? 'out' : 'both',
@@ -680,6 +791,17 @@ export function parseTemplate(
         }
         if (rawName.startsWith('animate:')) {
           const name = rawName.slice('animate:'.length);
+          if (!name) {
+            diagnostics.push({
+              code: 'SEA212',
+              severity: 'error',
+              message: `Incomplete "animate:" directive "${rawName}" is missing an animation name.`,
+              file: filename,
+              span,
+              hint: 'Specify an animation function, e.g. animate:flip={{ duration: 200 }}.',
+            });
+            continue;
+          }
           props.push({
             kind: 'animate',
             name,
@@ -718,6 +840,42 @@ export function parseTemplate(
             span,
           } satisfies ClientDirectiveNode);
           continue;
+        }
+        if (rawName.startsWith('on:')) {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: `Event directive "${rawName}" is missing an event handler.`,
+            file: filename,
+            span,
+            hint: `Provide a handler expression in braces, e.g. ${rawName === 'on:' ? 'on:click' : rawName}={handler}.`,
+          });
+          continue;
+        }
+        if (rawName === 'ref') {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: 'Ref directive "ref" requires an expression in braces.',
+            file: filename,
+            span,
+            hint: 'Write ref={elRef} or bind:this={elRef}.',
+          });
+          continue;
+        }
+        if (rawName.includes(':')) {
+          const colonIdx = rawName.indexOf(':');
+          const prefix = rawName.slice(0, colonIdx);
+          if (!XML_NAMESPACE_PREFIXES.has(prefix)) {
+            diagnostics.push({
+              code: 'SEA213',
+              severity: 'warning',
+              message: `Unrecognized directive prefix "${prefix}:" on attribute "${rawName}".`,
+              file: filename,
+              span,
+              hint: 'Supported Sea directive prefixes: bind:, class:, style:, prop:, use:, on:, transition:, in:, out:, animate:, client:.',
+            });
+          }
         }
         props.push({
           kind: 'attribute',
@@ -770,8 +928,23 @@ export function parseTemplate(
 
       const propSpan = lineMap.spanAt(abs(propStart), abs(pos));
 
+      if (checkInvalidDirectivePrefix(rawName, propSpan)) {
+        continue;
+      }
+
       // Directives:
-      if (rawName === 'ref' && exprVal) {
+      if (rawName === 'ref') {
+        if (!exprVal) {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: 'Ref directive "ref" expects an expression in braces.',
+            file: filename,
+            span: propSpan,
+            hint: 'Write ref={elRef} or bind:this={elRef}.',
+          });
+          continue;
+        }
         props.push({ kind: 'ref', expr: exprVal, span: propSpan });
         continue;
       }
@@ -783,6 +956,17 @@ export function parseTemplate(
 
       if (rawName.startsWith('bind:')) {
         const target = rawName.slice('bind:'.length);
+        if (!target) {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: `Incomplete "bind:" directive "${rawName}" is missing a property target.`,
+            file: filename,
+            span: propSpan,
+            hint: 'Specify a target property, e.g. bind:value={text} or bind:this={elRef}.',
+          });
+          continue;
+        }
         if (!exprVal) {
           diagnostics.push({
             code: 'SEA207',
@@ -806,6 +990,17 @@ export function parseTemplate(
       if (rawName.startsWith('use:')) {
         const rest = rawName.slice('use:'.length);
         const [name = '', ...modifiers] = rest.split('|').filter(Boolean);
+        if (!name) {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: `Incomplete action directive "${rawName}" is missing an action name.`,
+            file: filename,
+            span: propSpan,
+            hint: 'Specify an action function, e.g. use:tooltip={text}.',
+          });
+          continue;
+        }
         const expr =
           exprVal ??
           makeExpr(
@@ -826,6 +1021,17 @@ export function parseTemplate(
 
       if (rawName.startsWith('class:')) {
         const className = rawName.slice('class:'.length);
+        if (!className) {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: `Incomplete "class:" directive "${rawName}" is missing a class name.`,
+            file: filename,
+            span: propSpan,
+            hint: 'Specify a class name, e.g. class:active={isActive}.',
+          });
+          continue;
+        }
         const expr =
           exprVal ??
           makeExpr(
@@ -840,6 +1046,17 @@ export function parseTemplate(
 
       if (rawName.startsWith('style:')) {
         const spec = parseStyleSpec(rawName.slice('style:'.length));
+        if (!spec.property) {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: `Incomplete "style:" directive "${rawName}" is missing a CSS property name.`,
+            file: filename,
+            span: propSpan,
+            hint: 'Specify a CSS property, e.g. style:color={fg} or style:width.px={w}.',
+          });
+          continue;
+        }
         const expr =
           exprVal ??
           makeExpr(
@@ -854,6 +1071,17 @@ export function parseTemplate(
 
       if (rawName.startsWith('prop:')) {
         const propName = rawName.slice('prop:'.length);
+        if (!propName) {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: `Incomplete "prop:" directive "${rawName}" is missing a DOM property name.`,
+            file: filename,
+            span: propSpan,
+            hint: 'Specify a DOM property, e.g. prop:disabled={isDisabled}.',
+          });
+          continue;
+        }
         const expr =
           exprVal ??
           makeExpr(
@@ -875,6 +1103,17 @@ export function parseTemplate(
         const prefix = rawName.slice(0, colonIdx);
         const rest = rawName.slice(colonIdx + 1);
         const [name = '', ...modifiers] = rest.split('|').filter(Boolean);
+        if (!name) {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: `Incomplete "${prefix}:" directive "${rawName}" is missing a transition name.`,
+            file: filename,
+            span: propSpan,
+            hint: `Specify a transition function, e.g. ${prefix}:fade={{ duration: 200 }}.`,
+          });
+          continue;
+        }
         const expr =
           exprVal ??
           makeExpr(
@@ -896,6 +1135,17 @@ export function parseTemplate(
 
       if (rawName.startsWith('animate:')) {
         const name = rawName.slice('animate:'.length);
+        if (!name) {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: `Incomplete "animate:" directive "${rawName}" is missing an animation name.`,
+            file: filename,
+            span: propSpan,
+            hint: 'Specify an animation function, e.g. animate:flip={{ duration: 200 }}.',
+          });
+          continue;
+        }
         const expr =
           exprVal ??
           makeExpr(
@@ -940,6 +1190,32 @@ export function parseTemplate(
         continue;
       }
 
+      if (rawName.startsWith('on:')) {
+        const eventMatch = /^on:([a-zA-Z][\w:-]*)(\|.+)?$/.exec(rawName);
+        if (!eventMatch) {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: `Invalid event directive "${rawName}" is missing an event name.`,
+            file: filename,
+            span: propSpan,
+            hint: 'Specify an event name, e.g. on:click={handler}.',
+          });
+          continue;
+        }
+        if (!exprVal) {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: `Event directive "${rawName}" requires a handler expression in braces, not a string attribute.`,
+            file: filename,
+            span: propSpan,
+            hint: `Use ${rawName}={handler} instead.`,
+          });
+          continue;
+        }
+      }
+
       // Events: `onclick={fn}`, `onclick|preventDefault={fn}`, or `on:click|preventDefault={fn}`
       const eventPrefixMatch = /^(?:on:|on)([a-zA-Z][\w:-]*)(\|.+)?$/.exec(rawName);
       if (eventPrefixMatch && exprVal) {
@@ -970,6 +1246,43 @@ export function parseTemplate(
           span: propSpan,
         });
         continue;
+      }
+
+      if (eventPrefixMatch && !exprVal) {
+        if (eventPrefixMatch[2]) {
+          diagnostics.push({
+            code: 'SEA212',
+            severity: 'error',
+            message: `Event directive "${rawName}" with modifiers requires a handler expression in braces.`,
+            file: filename,
+            span: propSpan,
+            hint: `Use ${rawName}={handler} instead.`,
+          });
+          continue;
+        }
+        diagnostics.push({
+          code: 'SEA213',
+          severity: 'warning',
+          message: `Event attribute "${rawName}" uses a string literal instead of a Sea handler expression.`,
+          file: filename,
+          span: propSpan,
+          hint: `Use ${rawName}={handler} or on:${eventPrefixMatch[1]}={handler} so Sea attaches the function listener.`,
+        });
+      }
+
+      if (rawName.includes(':')) {
+        const colonIdx = rawName.indexOf(':');
+        const prefix = rawName.slice(0, colonIdx);
+        if (!XML_NAMESPACE_PREFIXES.has(prefix)) {
+          diagnostics.push({
+            code: 'SEA213',
+            severity: 'warning',
+            message: `Unrecognized directive prefix "${prefix}:" on attribute "${rawName}".`,
+            file: filename,
+            span: propSpan,
+            hint: 'Supported Sea directive prefixes: bind:, class:, style:, prop:, use:, on:, transition:, in:, out:, animate:, client:.',
+          });
+        }
       }
 
       props.push({
@@ -1175,6 +1488,8 @@ export function parseTemplate(
     const isBoundaryLike = isBoundary || tag === 'Boundary';
     const isSvg = parentInSvg || (!isComponent && !isPortal && isSvgElement(tag));
     const namespace: 'html' | 'svg' = isSvg ? 'svg' : 'html';
+    const childrenInSvg =
+      tag === 'foreignObject' || isPortal || isComponent ? false : isSvg;
 
     let children: TemplateChild[] = [];
     let catchBranch: BoundaryCatchBranch | null = null;
@@ -1186,7 +1501,7 @@ export function parseTemplate(
               return t !== null && (t === ':catch' || /^:catch\s/.test(t));
             }
           : undefined,
-        isSvg
+        childrenInSvg
       );
 
       if (isBoundaryLike) {
@@ -1225,7 +1540,7 @@ export function parseTemplate(
             }
           }
           pos = catchClose + 1;
-          const catchChildren = parseChildren(undefined, isSvg);
+          const catchChildren = parseChildren(undefined, childrenInSvg);
           catchBranch = {
             errorVar,
             resetVar,
@@ -1373,6 +1688,7 @@ export function parseTemplate(
 
     return {
       kind: 'if',
+      namespace: inSvg ? 'svg' : 'html',
       branches,
       span: lineMap.spanAt(abs(startRel), abs(pos)),
     };
@@ -1451,6 +1767,7 @@ export function parseTemplate(
 
     return {
       kind: 'each',
+      namespace: inSvg ? 'svg' : 'html',
       source,
       item: parsed?.item ?? '$item',
       index: parsed?.index ?? null,
@@ -1600,6 +1917,7 @@ export function parseTemplate(
 
     return {
       kind: 'await',
+      namespace: inSvg ? 'svg' : 'html',
       expr,
       pendingChildren,
       thenVar,

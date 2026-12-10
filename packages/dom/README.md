@@ -11,13 +11,13 @@ npm install @sea/dom
 ## Exports
 
 - **DOM & Cloning:** `template`, `insertText`, `setText`, `rawHtml`, `removeRange`, `moveRangeBefore`
-- **Directives & Bindings:** `setAttr`, `setProp`, `toggleClass`, `setStyle`, `setSpread`, `listen`, `attachRef`, `bindValue`, `bindChecked`, `bindGroup`, `bindProp`, `bindSize`, `useAction`
+- **Directives & Bindings:** `setAttr` (explicit `"true"` / `"false"` serialization for boolean `aria-*` attributes), `setProp`, `toggleClass`, `setStyle`, `setSpread`, `listen`, `attachRef`, `bindValue`, `bindChecked`, `bindGroup`, `bindProp`, `bindSize`, `useAction`
 - **Control Flow & Boundaries:** `ifBlock`, `eachBlock`, `awaitBlock`, `mountComponent`, `dynamicComponent`, `renderSlot`, `errorBoundary`, `portal`, `bindableProp`, `context`, `injectStyle`
-- **Transitions & Media:** `fade`, `fly`, `scale`, `slide`, `flip`, `Image`, `Picture`
+- **Transitions & Media:** `fade`, `fly`, `scale`, `slide`, `flip`, `blur`, `draw`, `stagger`, `crossfade`, `Image`, `Picture`
 
 ## Modular Subpaths (Tree-Shaking)
 
-- **`@sea/dom/transitions`**: `fade`, `fly`, `scale`, `slide`, `flip`
+- **`@sea/dom/transitions`**: `fade`, `fly`, `scale`, `slide`, `flip`, `blur`, `draw`, `stagger`, `crossfade`
 - **`@sea/dom/actions`**: `useAction`, `ActionFn`, `ActionReturn`
 
 ## Repository

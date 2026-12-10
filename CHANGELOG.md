@@ -2,7 +2,59 @@
 
 All notable changes and architectural milestones in **Sea Framework** are documented in this file.
 
+## [Unreleased]
+
+### Cascading Layout Data Inheritance (`@sea/router`, `@sea/kit`, `@sea/server/kit`)
+- Added `await parent()` inside both server (`page.server.ts` / `layout.server.ts`) and client route loaders so nested layouts and child pages reuse parent-loaded session or tenant data without redundant queries.
+- Added reactive `useParentData<T>()` and `useRouteData<T>()` hooks for consuming inherited layout data directly inside `.sea` components.
+
+### Progressive Form Enhancement (`@sea/router/enhance`, `@sea/kit`)
+- Added `use:enhance` action (`enhance()`) for native `<form method="POST" action="?/...">` elements with `submitter` capture, `cancel()` validation hooks, optimistic UI updates, pending tracking, and automatic form reset via `update()`.
+
+### Nested Layout Groups & Route Param Matchers (`@sea/router`, `@sea/router/discovery`, `@sea/vite-plugin`, `@sea/kit`)
+- Added nested `(group)` folder isolation (e.g. `src/pages/(auth)/login.sea`, `src/pages/(app)/(admin)/users.sea`) scoping `layout.sea` / `error.sea` chains without altering URL paths.
+- Added automatic route parameter matchers (`[id=int].sea`, `[...slug=alpha].sea`) with built-in validators (`int`, `uuid`, `slug`, `alpha`, `hex`) and custom `src/params/<name>.ts` modules supporting functions, `RegExp`, `{ match }`, and synchronous Standard Schema v1 (`~standard`) schemas alongside deterministic priority ranking (`Static > Matched Dynamic > Dynamic > Matched Catch-all > Catch-all`).
+
+### Universal Hooks Pipeline (`hooks.server.ts` & `hooks.client.ts`)
+- Standardized server and client lifecycle hooks: `init()` (one-time startup initialization), `handle({ event, resolve })` + `sequence()`, `handleFetch()` (forwarding credentials/headers during SSR `event.fetch` and client SPA navigation/form submits), and `handleError()` (global server & client error formatting/reporting).
+- Automatically discovers and wires `src/hooks.client.{ts,mts,js,mjs}` into `virtual:sea-router` via `@sea/vite-plugin`.
+
+### Core Runtime, Compiler & Server Performance Optimizations (`@sea/dom`, `@sea/reactivity`, `@sea/compiler`, `@sea/router`, `@sea/kit`)
+- **Event Delegation & Reactive Graph**: Centralized passive event delegation and detached root synchronization in `@sea/dom`, combined with bitwise SMI state flags in `@sea/reactivity` to reduce per-node memory and state-check overhead.
+- **`eachBlock` Fast-Paths & Zero-Waste Cleanup**: Added `hasBlockOutros` tracking to skip subtree transition cleanup walks when no outro animations are active, skipped `indexSig` allocation when item renderers omit the index parameter (`renderItem.length < 2`), and fast-cleared empty lists via `textContent = ''`.
+- **Lean `@sea/router/core` & Bundler Warning Elimination**: Pruned server-only HTML hydration script generators and manifest scoring utilities from `@sea/router/core`, added a pre-sorted static route manifest fast-path (`preSorted: true`), and eliminated cross-entrypoint `[ignored-bare-import]` warnings in `ssr-bridge.ts` / `server.ts` via lazy `Symbol.for()` resolution.
+- **Compiler Hoisting & Server Handler Fast-Paths**: Added static attribute hoisting/deduplication in `@sea/compiler`, plus non-promise fast-paths in `resolveDeferredObject()`, loader-existence fast-paths in `runServerLoaders()`, precomputed `staticHeadStr` / `revalidatePath`, and deferred `allowedMethods` collection in `@sea/kit`'s handler.
+
+### Bundle Size, Lazy Docs & Test Pipeline Speed (`playground`, `src/data/docs-index.ts`, `vitest.config.ts`)
+- **Playground Bundle Reduction (-81%)**: Replaced wildcard `lucide-react` namespace import in `playground/src/sandbox.ts` with tree-shakeable named imports, trimming the production `sandbox` chunk from **1,094 KB (~281 KB gzip)** to **204 KB (~61 KB gzip)** with zero chunk-size warnings.
+- **Per-Group Documentation Lazy-Loading**: Split documentation loading via lightweight `src/data/docs-index.ts` (~14 KB metadata index + per-group dynamic `import()` chunks in `App.sea` and `DocsView.sea`) instead of bundling all ~330 KB upfront, with background full-index loading triggered only on search.
+- **Test Pipeline Throughput**: Tuned `vitest.config.ts` with `pool: 'threads'` and `isolate: false` alongside clean test teardown in `tests/website.test.ts` and normalized fetch assertions in `packages/router/tests/server-discovery.test.ts`.
+
 ## [0.1.2] — 2026-12-06
+
+### Standalone `sea-check` CLI & Extended Compiler/LSP Support (`@sea/cli`, `@sea/compiler`, `@sea/language-server`)
+- Wrapped `generateTypecheckModule` into a dedicated `sea-check` executable (plus `sea sea-check` subcommand) via `generateProjectTypecheckModules()` and `runSeaCheckCli()`, defaulting to full `.sea` SFC + TypeScript `tsc` validation for drop-in `"lint": "sea-check"` workflows (`--no-tsc`, `--strict`, `--emit-typecheck`, `--json`, `--quiet`).
+- Extended compiler virtual typecheck ambient declarations (`reactive`, `raw`, `isReactive`, `batch`, `flushSync`, `untrack`, `onCleanup`, `onError`, `crossfade`, `stagger`, `blur`, `draw`) and synchronized `@sea/language-server` completions and hover cards.
+
+### Explicit Boolean `aria-*` Serialization (`@sea/dom`, `@sea/server`, `@sea/compiler`)
+- Updated `setAttr()`, `ssrAttr()`, and DOM/SSR boolean attribute shorthands so `aria-*` attributes receiving boolean `true` or `false` always serialize `"true"` / `"false"` explicitly instead of stripping `false` or emitting empty values on `true`.
+
+### Official Icons Package, Block Transitions & React Migration Matrix (`@sea/icons`, `@sea/dom/transitions`)
+- Added the 18th workspace package `@sea/icons` (`Icon`, `defineIcon`, `renderIconSvg`, `ssrIcon`) with `@sea/icons/lucide` adapters (`createLucideIcon`, `adaptLucide`, `createLucideIcons`) supporting both `lucide` tuples and `lucide-react` exports.
+- Added `crossfade()` (microtask-paired element handoff across `{#if}` and `{#each}` blocks with unpaired fallback), `blur()`, SVG path `draw()`, and `stagger()` in `@sea/dom/transitions` (re-exported via `@sea/dom` and `@sea/runtime`).
+- Expanded the React → Sea migration guide (`migration-guide` in portal docs and `llms-full.txt`) with a full pattern mapping table (`Context` → `reactive()`/`context()`, Framer Motion → `transition:*`/`crossfade()`, `lucide-react` → `@sea/icons/lucide`, `sea-check`).
+
+### Parent AST SVG Namespace Inheritance in Control Blocks (`@sea/compiler`)
+- Inherited parent XML SVG namespace context directly onto `IfBlockNode`, `EachBlockNode`, and `AwaitBlockNode` in `template-parser.ts` and propagated it through `codegen-dom.ts`, so blocks inside `<svg>` emit `$$template(..., true)` regardless of whitespace text nodes, comments, `{@const}` nodes, or multiple sibling SVG elements.
+- Automatically resets namespace context back to HTML inside `<foreignObject>`, `<portal>`, and component boundaries.
+
+### Invalid Directive Diagnostics & Editor/Docs Synchronization (`@sea/compiler`, `@sea/language-server`, `editors/vscode`, `public/llms*.txt`)
+- Added compiler diagnostics `SEA212` (error) and `SEA213` (warning) in `template-parser.ts` catching Vue/Angular leading `:`/`@` attributes (`:onclick`, `:class`, `:style`, `:bind`, `:ref`, `@click`), incomplete directives (`bind:`, `class:`, `style:`, `prop:`, `use:`, `transition:`, `in:`, `out:`, `animate:`, `on:`), string-literal event/`ref` values, and unrecognized attribute prefixes while preserving `xmlns:`, `xlink:`, and `xml:`.
+- Synchronized `@sea/language-server` completions, VS Code extension snippets/TextMate grammar, AI agent rulebooks (`CLAUDE.md`, `.cursorrules`, `.cursor/rules/sea.mdc`, `skills/sea-framework/SKILL.md`), `/llms*.txt`, package READMEs, and portal documentation with canonical Sea syntax.
+
+### Automatic External & Local `reactive()` Store Tracking (`@sea/compiler`, `@sea/dom`)
+- Tracked member/subscript/spread reads of both imported external stores and local `const store = reactive(...)` bindings in `script-analyzer.ts` and `optimizer.ts` (including template expressions, helper callables, and `bind:value={store.title}` targets) without requiring boilerplate `derive()` wrappers.
+- Updated `eachBlock()` in `@sea/dom` (`control.ts`) to inspect `isReactive()` list keys and indices inside the effect prior to `untrack()`, ensuring mutations such as `.push()`, `.splice()`, `.sort()`, and `.reverse()` on imported or local `reactive()` arrays update the DOM immediately.
 
 ### Modular `@sea/dom` Subpaths & Subpath Tree-Shaking (`@sea/dom/transitions`, `@sea/dom/actions`)
 - Introduced dedicated subpath entry points `@sea/dom/transitions` (`fade`, `fly`, `scale`, `slide`, `flip`) and `@sea/dom/actions` (`useAction`, `ActionFn`, `ActionReturn`) configured in `packages/dom/package.json` (`exports` and `seaSubpaths`), allowing bundlers to tree-shake unused animation or action code when only importing specific primitives.

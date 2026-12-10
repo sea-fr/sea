@@ -7,10 +7,10 @@ Official Language Server Protocol (LSP 3.17) implementation for **Sea** Single F
 - **Full Document Synchronization**: Tracks document changes with incremental caching.
 - **Compiler Diagnostics**: Instant syntax and semantic errors powered by `@sea/compiler`.
 - **Intelligent Completions**:
-  - Script primitives (`state`, `derive`, `effect`, `props`, `bindable`, `context`, `createResource`, `optimistic`).
-  - Template directives (`:bind`, `:class`, `:style`, `:ref`, `:on*`, `:action`, `:animate`, `:transition`, `:model`).
-  - Template control blocks (`#if`, `#each`, `#await`, `#key`).
-  - Built-in components (`<Suspense>`, `<ErrorBoundary>`, `<Island>`, `<Slot>`, `<Portal>`, `<Transition>`, `<Optimistic>`).
+  - Script primitives (`state`, `derive`, `effect`, `props`, `bindable`, `context`, `reactive`, `batch`, `onCleanup`, `createResource`, `optimistic`, `crossfade`, `stagger`).
+  - Template directives (`bind:`, `class:`, `style:`, `prop:`, `use:`, `on:`, `transition:fade|fly|scale|slide|blur|draw`, `in:`, `out:`, `animate:`, `client:`, `ref`).
+  - Template control blocks (`#if`, `#each`, `#await`).
+  - Built-in components (`<slot>`, `<component>`, `<boundary>`, `<portal>`, `<Image>`, `<Picture>`).
 - **Rich Hover Documentation**: Interactive markdown documentation with code examples and reactivity rules for all Sea APIs.
 - **Document Symbols**: Structural outline of `<script>`, `<template>`, and `<style>` blocks, including reactive states, functions, and components.
 - **Document Formatting**: Integration with `prettier-plugin-sea` for formatting.

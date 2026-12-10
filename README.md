@@ -21,7 +21,7 @@ Sea compiles `.sea` Single-File Components (`<script>`, `<template>`, `<style>`)
 - **Zero Virtual DOM:** Static HTML subtrees compile to cached `<template>` clones with direct `nodeValue` / `setAttribute` updates and an `Int32Array` LIS keyed list reconciler.
 - **Tiny Client Footprint:** `@sea/runtime` is **~1.04 KB gzip** and a standalone compiled SPA starts at **~1.98 KB gzip** (zero router bytes when unused).
 - **Minimal Primitive Surface:** Six ergonomic primitives in `.sea` scripts — `state`, `derive`, `effect`, `props`, `ref`, `context` — plus `bindable`, `createResource`, and `optimistic`.
-- **Optional Hybrid Router & Fullstack SeaKit:** File-based routing (`src/pages/**/*.sea`), `.server.ts` loaders & progressive `<Form>` actions, Out-of-Order streaming SSR (`renderDocumentToReadableStream` with CSP `nonce` & `timeoutMs`), Selective Islands (`client:load|idle|visible|media|only` via `@sea/runtime/islands` & `@sea/server/islands`), built-in `@sea/router/seo`, and Node / Static / Bun / Deno / Cloudflare / Vercel / Netlify / Auto adapters (`@sea/kit`).
+- **Optional Hybrid Router & Fullstack SeaKit:** File-based routing (`src/pages/**/*.sea`) with nested layout groups (`(auth)`, `(app)`), route param matchers (`[id=int].sea` + `src/params/*` with Standard Schema/RegExp/built-ins), cascading `parent()` / `useParentData()` inheritance, `.server.ts` loaders & progressive `<Form>` / `use:enhance` actions, universal `hooks.server.ts` & `hooks.client.ts` (`init`, `handle`, `handleFetch`, `handleError`), Out-of-Order streaming SSR (`renderDocumentToReadableStream` with CSP `nonce` & `timeoutMs`), Selective Islands (`client:load|idle|visible|media|only` via `@sea/runtime/islands` & `@sea/server/islands`), built-in `@sea/router/seo`, and Node / Static / Bun / Deno / Cloudflare / Vercel / Netlify / Auto adapters (`@sea/kit`).
 - **First-Class DX, Tooling, Testing & DevTools:** Official Testing Library (`@sea/testing`), Reactive Signal Graph Inspector (`@sea/devtools`), Prettier 3 plugin (`prettier-plugin-sea`), LSP 3.17 Language Server (`@sea/language-server`), and VS Code extension (`editors/vscode`).
 
 ---
@@ -103,13 +103,14 @@ All libraries live under [`packages/`](./packages) and publish to npm cleanly as
 | :--- | :---: | :--- | :--- |
 | [`@sea/runtime`](./packages/runtime) | `0.1.1` | Public component runtime, `mount`, `hydrate`, `Boundary`, `context` | `packages/runtime` |
 | [`@sea/reactivity`](./packages/reactivity) | `0.1.1` | Zero-DOM pull-push signal graph, `computed`, `effect`, `batch`, `optimistic` | `packages/reactivity` |
-| [`@sea/dom`](./packages/dom) | `0.1.1` | Direct DOM helpers, cached `<template>` cloning, keyed LIS diffing, transitions | `packages/dom` |
+| [`@sea/dom`](./packages/dom) | `0.1.1` | Direct DOM helpers, cached `<template>` cloning, keyed LIS diffing, block transitions (`crossfade`, `blur`, `draw`, `stagger`) | `packages/dom` |
+| [`@sea/icons`](./packages/icons) | `0.1.1` | Lightweight reactive SVG icons & official Lucide adapter (`@sea/icons/lucide`) | `packages/icons` |
 | [`@sea/compiler`](./packages/compiler) | `0.1.1` | `.sea` SFC parser, semantic analyzer, CSS scoper, `dom` & `ssr` codegen | `packages/compiler` |
 | [`@sea/server`](./packages/server) | `0.1.1` | Request-isolated SSR, HTML/URL escaping, streaming & hydration markers | `packages/server` |
 | [`@sea/router`](./packages/router) | `0.1.1` | Optional file-based & declarative router, View Transitions & `@sea/router/seo` | `packages/router` |
 | [`@sea/kit`](./packages/kit) | `0.1.1` | Fullstack SeaKit runtime, SSG prerender, edge middleware & platform adapters | `packages/kit` |
 | [`@sea/vite-plugin`](./packages/vite-plugin) | `0.1.1` | Vite integration, virtual CSS modules, HMR, image asset queries | `packages/vite-plugin` |
-| [`@sea/cli`](./packages/cli) | `0.1.1` | CLI (`sea create`, `dev`, `build`, `preview`, `check`, `format`, `lint`) | `packages/cli` |
+| [`@sea/cli`](./packages/cli) | `0.1.1` | CLI (`sea create`, `dev`, `build`, `preview`, `check`, `sea-check`, `format`, `lint`) | `packages/cli` |
 | [`@sea/create`](./packages/create) | `0.1.1` | Project initializer meta-package (`@sea-fr/create` & `create-sea` for `npm create sea@latest`) | `packages/create` |
 | [`@sea/devtools`](./packages/devtools) | `0.1.1` | Signal graph DAG inspector, live state mutation, timeline ring-buffer & cycle diagnostics | `packages/devtools` |
 | [`@sea/testing`](./packages/testing) | `0.1.1` | Official test suite: `renderSea`, accessible queries, `userEvent`, `mockRouter` & SSR helpers | `packages/testing` |
@@ -145,7 +146,7 @@ Requirements: **Node.js >= 20** (tested on Node 22) and `npm >= 10` (or `pnpm`).
 # Install dependencies & link workspace packages
 npm install
 
-# Build all 17 packages in topological dependency order
+# Build all 18 packages in topological dependency order
 npm run build:packages
 
 # Type-check and run the full test suite

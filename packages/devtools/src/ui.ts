@@ -422,21 +422,21 @@ export function mountDevTools(
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 0.35rem;
+        gap: 0.4rem;
         height: 38px;
-        padding: 0 0.45rem;
-        background: rgba(9, 14, 23, 0.92);
-        backdrop-filter: blur(8px);
+        padding: 0 0.5rem 0 0.45rem;
+        background: rgba(9, 14, 23, 0.94);
+        backdrop-filter: blur(10px);
         color: #f8fafc;
         border: 1px solid #1e293b;
-        border-radius: 11px;
+        border-radius: 10px;
         box-shadow: 0 8px 20px -4px rgba(0,0,0,0.55), 0 0 12px rgba(34,211,238,0.16);
         font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         font-size: 0.75rem;
         font-weight: 600;
         cursor: pointer;
         white-space: nowrap;
-        transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+        transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
       }
       .sea-dt-floating-btn:hover {
         transform: translateY(-2px);
@@ -468,12 +468,13 @@ export function mountDevTools(
         align-items: center;
         justify-content: center;
         gap: 0.25rem;
+        min-width: 22px;
         height: 20px;
-        padding: 0 0.45rem;
+        padding: 0 0.4rem;
         background: rgba(14,165,233,0.14);
-        color: #38bdf8;
-        border: 1px solid rgba(56,189,248,0.28);
-        border-radius: 6px;
+        color: #7dd3fc;
+        border: 1px solid rgba(56,189,248,0.32);
+        border-radius: 5px;
         font-size: 0.7rem;
         font-weight: 600;
         line-height: 1;
@@ -499,10 +500,21 @@ export function mountDevTools(
         overflow: hidden;
         transition: height 0.16s ease, width 0.16s ease;
       }
+      .sea-dt-panel,
+      .sea-dt-panel *,
+      .sea-dt-panel *::before,
+      .sea-dt-panel *::after,
+      .sea-dt-floating-btn,
+      .sea-dt-floating-btn * {
+        box-sizing: border-box;
+      }
       .sea-dt-panel.sea-dt-minimized {
         height: auto;
         width: auto;
-        max-width: min(94vw, 440px);
+        max-width: min(94vw, 560px);
+      }
+      .sea-dt-panel:not(.sea-dt-minimized) {
+        container-type: inline-size;
       }
       .sea-dt-panel.sea-dt-embedded {
         position: relative;
@@ -517,15 +529,45 @@ export function mountDevTools(
         border: none;
         box-shadow: none;
       }
+      @media (max-width: 640px) {
+        .sea-dt-panel:not(.sea-dt-embedded):not(.sea-dt-minimized) {
+          bottom: 0.5rem;
+          left: 0.5rem;
+          right: 0.5rem;
+          width: auto;
+          height: min(74vh, 520px);
+          border-radius: 10px;
+        }
+        .sea-dt-panel.sea-dt-embedded:not(.sea-dt-minimized) {
+          min-height: 360px;
+        }
+        .sea-dt-panel.sea-dt-minimized .sea-dt-action-group .sea-dt-btn {
+          width: 24px;
+          height: 22px;
+          padding: 0;
+        }
+        .sea-dt-panel.sea-dt-minimized .sea-dt-btn-label {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          padding: 0;
+          margin: -1px;
+          overflow: hidden;
+          clip: rect(0, 0, 0, 0);
+          white-space: nowrap;
+          border: 0;
+        }
+      }
       .sea-dt-panel.sea-dt-embedded.sea-dt-minimized {
         min-height: 0;
         height: auto;
         width: 100%;
+        max-width: 100%;
       }
       .sea-dt-header {
         display: flex;
         flex-direction: column;
-        background: #0f172a;
+        background: linear-gradient(180deg, #111b2e 0%, #0d1525 100%);
         border-bottom: 1px solid #1e293b;
         user-select: none;
         flex-shrink: 0;
@@ -537,83 +579,227 @@ export function mountDevTools(
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 0.75rem;
-        min-height: 42px;
-        padding: 0.45rem 0.75rem;
+        gap: 0.35rem;
+        min-height: 28px;
+        padding: 0.16rem 0.45rem;
       }
       .sea-dt-header-brand {
         display: flex;
         align-items: center;
-        gap: 0.65rem;
+        gap: 0.3rem;
         min-width: 0;
-        flex-wrap: wrap;
+        flex: 0 1 auto;
+        overflow: hidden;
       }
       .sea-dt-brand-title {
         display: inline-flex;
         align-items: center;
-        gap: 0.4rem;
-        font-weight: 700;
-        font-size: 0.825rem;
-        color: #f8fafc;
-        white-space: nowrap;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .sea-dt-brand-divider {
+        width: 1px;
+        height: 13px;
+        background: rgba(148, 163, 184, 0.18);
+        flex-shrink: 0;
       }
       .sea-dt-stat-group {
         display: inline-flex;
         align-items: center;
-        gap: 0.35rem;
-        flex-wrap: wrap;
+        height: 22px;
+        padding: 0 1px;
+        background: rgba(6, 10, 17, 0.72);
+        border: 1px solid #1e293b;
+        border-radius: 6px;
+        flex-shrink: 0;
+      }
+      .sea-dt-stat-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.24rem;
+        height: 18px;
+        padding: 0 0.32rem;
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: #e2e8f0;
+        line-height: 1;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .sea-dt-stat-sep {
+        width: 1px;
+        height: 10px;
+        background: rgba(51, 65, 85, 0.75);
+        flex-shrink: 0;
+      }
+      .sea-dt-stat-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 9999px;
+        flex-shrink: 0;
+      }
+      .sea-dt-stat-diamond {
+        width: 5px;
+        height: 5px;
+        border-radius: 1.5px;
+        transform: rotate(45deg);
+        flex-shrink: 0;
+      }
+      .sea-dt-stat-square {
+        width: 5px;
+        height: 5px;
+        border-radius: 1.5px;
+        flex-shrink: 0;
+      }
+      .sea-dt-status-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        min-width: 0;
+        overflow: hidden;
+      }
+      .sea-dt-status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        height: 22px;
+        padding: 0 0.38rem;
+        border-radius: 6px;
+        font-size: 0.65rem;
+        font-weight: 600;
+        line-height: 1;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .sea-dt-status-live {
+        background: rgba(6, 182, 212, 0.12);
+        color: #67e8f9;
+        border: 1px solid rgba(34, 211, 238, 0.32);
+      }
+      .sea-dt-status-paused {
+        background: rgba(245, 158, 11, 0.12);
+        color: #fcd34d;
+        border: 1px solid rgba(251, 191, 36, 0.32);
       }
       .sea-dt-window-controls {
         display: inline-flex;
         align-items: center;
-        gap: 0.35rem;
+        gap: 0.3rem;
+        flex-shrink: 0;
+      }
+      .sea-dt-action-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        flex-shrink: 0;
+      }
+      .sea-dt-chrome-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        height: 22px;
+        padding: 2px;
+        background: rgba(6, 10, 17, 0.72);
+        border: 1px solid #1e293b;
+        border-radius: 6px;
         flex-shrink: 0;
       }
       .sea-dt-divider {
         width: 1px;
-        height: 18px;
-        background: #1e293b;
-        margin: 0 0.1rem;
+        height: 13px;
+        background: rgba(148, 163, 184, 0.18);
+        flex-shrink: 0;
       }
       .sea-dt-nav-bar {
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 0.5rem;
-        padding: 0.4rem 0.75rem;
-        background: #0b1220;
-        border-top: 1px solid #1e293b;
+        justify-content: flex-start;
+        gap: 0.35rem;
+        min-height: 26px;
+        padding: 0.15rem 0.45rem;
+        background: #0a101d;
+        border-top: 1px solid rgba(30, 41, 59, 0.72);
+      }
+      .sea-dt-tabs-scroll {
+        display: flex;
+        align-items: center;
+        flex: 1 1 0%;
+        min-width: 0;
         overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+      }
+      .sea-dt-tabs-scroll::-webkit-scrollbar {
+        display: none;
       }
       .sea-dt-segmented {
         display: inline-flex;
         align-items: center;
-        gap: 2px;
-        padding: 3px;
-        background: #060a11;
+        gap: 1px;
+        padding: 2px;
+        background: #050911;
         border: 1px solid #1e293b;
-        border-radius: 8px;
+        border-radius: 6px;
         flex-shrink: 0;
+      }
+      @container (max-width: 400px) {
+        .sea-dt-header-top {
+          padding: 0.14rem 0.35rem;
+          gap: 0.25rem;
+        }
+        .sea-dt-nav-bar {
+          padding: 0.14rem 0.35rem;
+          gap: 0.25rem;
+        }
+        .sea-dt-divider {
+          display: none;
+        }
+        .sea-dt-stat-item {
+          padding: 0 0.24rem;
+          font-size: 0.64rem;
+          gap: 0.18rem;
+        }
+        .sea-dt-status-pill {
+          height: 20px;
+          padding: 0 0.32rem;
+          gap: 0;
+        }
+        .sea-dt-status-pill .sea-dt-btn-label {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          padding: 0;
+          margin: -1px;
+          overflow: hidden;
+          clip: rect(0, 0, 0, 0);
+          white-space: nowrap;
+          border: 0;
+        }
+        .sea-dt-tab-btn {
+          height: 20px;
+          padding: 0 0.38rem;
+          font-size: 0.66rem;
+        }
       }
       .sea-dt-btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 0.35rem;
-        height: 28px;
-        padding: 0 0.65rem;
+        gap: 0.28rem;
+        height: 22px;
+        padding: 0 0.45rem;
         border-radius: 6px;
         border: 1px solid transparent;
         background: transparent;
         color: #94a3b8;
         font-family: inherit;
-        font-size: 0.75rem;
+        font-size: 0.69rem;
         font-weight: 500;
         line-height: 1;
         white-space: nowrap;
         flex-shrink: 0;
         cursor: pointer;
-        transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+        transition: background 0.14s cubic-bezier(0.16, 1, 0.3, 1), color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
       }
       .sea-dt-btn:hover:not(:disabled) {
         background: #1e293b;
@@ -628,19 +814,33 @@ export function mountDevTools(
         cursor: not-allowed;
       }
       .sea-dt-btn-sm {
-        height: 24px;
-        padding: 0 0.5rem;
-        font-size: 0.72rem;
+        height: 22px;
+        padding: 0 0.44rem;
+        font-size: 0.69rem;
+        border-radius: 5px;
       }
       .sea-dt-btn-icon {
-        width: 28px;
-        height: 28px;
+        width: 24px;
+        height: 24px;
         padding: 0;
       }
+      .sea-dt-btn-chrome {
+        width: 18px;
+        height: 17px;
+        padding: 0;
+        border-radius: 4px;
+        color: #94a3b8;
+        background: transparent;
+        border-color: transparent;
+      }
+      .sea-dt-btn-chrome:hover:not(:disabled) {
+        background: #1e293b;
+        color: #f8fafc;
+      }
       .sea-dt-btn-secondary {
-        background: #111c30;
-        color: #e2e8f0;
-        border-color: #293548;
+        background: rgba(15, 23, 42, 0.85);
+        color: #cbd5e1;
+        border-color: rgba(51, 65, 85, 0.75);
       }
       .sea-dt-btn-secondary:hover:not(:disabled) {
         background: #1e293b;
@@ -648,15 +848,15 @@ export function mountDevTools(
         color: #ffffff;
       }
       .sea-dt-btn-highlight-active {
-        background: rgba(6, 182, 212, 0.16);
-        color: #22d3ee;
+        background: rgba(6, 182, 212, 0.14);
+        color: #67e8f9;
         border-color: rgba(34, 211, 238, 0.45);
-        box-shadow: 0 0 10px rgba(34, 211, 238, 0.22);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 10px rgba(34, 211, 238, 0.16);
         font-weight: 600;
       }
       .sea-dt-btn-highlight-active:hover:not(:disabled) {
-        background: rgba(6, 182, 212, 0.28);
-        color: #a5f3fc;
+        background: rgba(6, 182, 212, 0.24);
+        color: #cffafe;
         border-color: #22d3ee;
       }
       .sea-dt-btn-primary {
@@ -670,53 +870,54 @@ export function mountDevTools(
       }
       .sea-dt-btn-warning {
         background: rgba(245, 158, 11, 0.14);
-        color: #fbbf24;
-        border-color: rgba(245, 158, 11, 0.35);
+        color: #fcd34d;
+        border-color: rgba(251, 191, 36, 0.4);
+        font-weight: 600;
       }
       .sea-dt-btn-warning:hover:not(:disabled) {
         background: rgba(245, 158, 11, 0.24);
         color: #fde68a;
       }
       .sea-dt-btn-danger:hover:not(:disabled) {
-        background: rgba(239, 68, 68, 0.16);
+        background: rgba(239, 68, 68, 0.18);
         color: #fca5a5;
-        border-color: rgba(239, 68, 68, 0.3);
+        border-color: rgba(239, 68, 68, 0.32);
       }
       .sea-dt-tab-btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 0.35rem;
-        height: 26px;
-        padding: 0 0.65rem;
+        gap: 0.28rem;
+        height: 22px;
+        padding: 0 0.46rem;
         background: transparent;
         color: #94a3b8;
         border: 1px solid transparent;
-        border-radius: 6px;
+        border-radius: 4px;
         font-family: inherit;
-        font-size: 0.74rem;
+        font-size: 0.69rem;
         font-weight: 500;
         line-height: 1;
         white-space: nowrap;
         flex-shrink: 0;
         cursor: pointer;
-        transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+        transition: background 0.14s cubic-bezier(0.16, 1, 0.3, 1), color 0.14s ease, border-color 0.14s ease;
       }
       .sea-dt-tab-btn:hover {
-        background: #162238;
-        color: #f8fafc;
+        background: rgba(30, 41, 59, 0.65);
+        color: #f1f5f9;
       }
       .sea-dt-tab-btn.active {
-        background: #0284c7;
-        color: #ffffff;
-        border-color: #0ea5e9;
+        background: linear-gradient(180deg, rgba(14, 165, 233, 0.24) 0%, rgba(2, 132, 199, 0.16) 100%);
+        color: #e0f2fe;
+        border-color: rgba(56, 189, 248, 0.42);
         font-weight: 600;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
       }
       .sea-dt-btn-group {
         display: inline-flex;
         align-items: center;
-        gap: 0.4rem;
+        gap: 0.35rem;
         flex-wrap: wrap;
       }
       .sea-dt-body {
@@ -730,20 +931,25 @@ export function mountDevTools(
         display: flex;
         align-items: center;
         justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        padding: 0.5rem 0.75rem;
+        flex-wrap: nowrap;
+        gap: 0.3rem;
+        padding: 0.25rem 0.45rem;
         background: #090e17;
         border-bottom: 1px solid #1e293b;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .sea-dt-toolbar::-webkit-scrollbar {
+        display: none;
       }
       .sea-dt-input {
-        height: 30px;
+        height: 26px;
         background: #0f172a;
         color: #f8fafc;
         border: 1px solid #334155;
         border-radius: 6px;
-        padding: 0 0.6rem;
-        font-size: 0.76rem;
+        padding: 0 0.5rem;
+        font-size: 0.72rem;
         outline: none;
         transition: border-color 0.12s ease;
       }
@@ -851,29 +1057,72 @@ export function mountDevTools(
     const headerTop = doc.createElement('div');
     headerTop.className = 'sea-dt-header-top';
 
+    const isMutHighlightActive = mutationHighlighter.isEnabled();
+
+    const statGroup = doc.createElement('div');
+    statGroup.className = 'sea-dt-stat-group';
+    statGroup.innerHTML = `
+      <span class="sea-dt-stat-item" title="${msg.signalsTitle(snapshot.stats.totalSignals)}">
+        <span class="sea-dt-stat-dot" style="background:#4ade80" aria-hidden="true"></span>
+        <span>${snapshot.stats.totalSignals}</span>
+      </span>
+      <span class="sea-dt-stat-sep" aria-hidden="true"></span>
+      <span class="sea-dt-stat-item" title="${msg.computedsTitle(snapshot.stats.totalComputeds)}">
+        <span class="sea-dt-stat-diamond" style="background:#60a5fa" aria-hidden="true"></span>
+        <span>${snapshot.stats.totalComputeds}</span>
+      </span>
+      <span class="sea-dt-stat-sep" aria-hidden="true"></span>
+      <span class="sea-dt-stat-item" title="${msg.effectsTitle(snapshot.stats.totalEffects)}">
+        <span class="sea-dt-stat-square" style="background:#f472b6" aria-hidden="true"></span>
+        <span>${snapshot.stats.totalEffects}</span>
+      </span>
+    `;
+
     const headerLeft = doc.createElement('div');
     headerLeft.className = 'sea-dt-header-brand';
     headerLeft.innerHTML = `
       <div class="sea-dt-brand-title" title="Sea DevTools">
-        <span style="display:inline-flex">${SEA_BRAND_LOGO(22)}</span>
-      </div>
-      <div class="sea-dt-stat-group">
-        <span class="sea-dt-badge" title="${msg.signalsTitle(snapshot.stats.totalSignals)}" style="color:#4ade80;background:rgba(34,197,94,0.12);border-color:rgba(34,197,94,0.28)">
-          ● ${snapshot.stats.totalSignals}
-        </span>
-        <span class="sea-dt-badge" title="${msg.computedsTitle(snapshot.stats.totalComputeds)}" style="color:#60a5fa;background:rgba(59,130,246,0.12);border-color:rgba(59,130,246,0.28)">
-          ◆ ${snapshot.stats.totalComputeds}
-        </span>
-        <span class="sea-dt-badge" title="${msg.effectsTitle(snapshot.stats.totalEffects)}" style="color:#f472b6;background:rgba(236,72,153,0.12);border-color:rgba(236,72,153,0.28)">
-          ▲ ${snapshot.stats.totalEffects}
-        </span>
+        <span style="display:inline-flex">${SEA_BRAND_LOGO(18)}</span>
       </div>
     `;
+
+    if (isMinimized) {
+      const brandDivider = doc.createElement('span');
+      brandDivider.className = 'sea-dt-brand-divider';
+      brandDivider.setAttribute('aria-hidden', 'true');
+      headerLeft.appendChild(brandDivider);
+      headerLeft.appendChild(statGroup);
+    }
+
+    if (isMutHighlightActive || isPaused) {
+      const statusGroup = doc.createElement('div');
+      statusGroup.className = 'sea-dt-status-group';
+
+      if (isMutHighlightActive) {
+        const mutBadge = doc.createElement('span');
+        mutBadge.className = 'sea-dt-status-pill sea-dt-status-live';
+        mutBadge.title = msg.mutationActiveBadge;
+        mutBadge.innerHTML = `<span class="sea-dt-stat-dot" style="background:#22d3ee" aria-hidden="true"></span><span class="sea-dt-btn-label">${msg.mutationActiveBadge}</span>`;
+        statusGroup.appendChild(mutBadge);
+      }
+
+      if (isPaused) {
+        const pausedTag = doc.createElement('span');
+        pausedTag.className = 'sea-dt-status-pill sea-dt-status-paused';
+        pausedTag.title = msg.pausedBadge;
+        pausedTag.innerHTML = `<span class="sea-dt-stat-dot" style="background:#fbbf24" aria-hidden="true"></span><span class="sea-dt-btn-label">${msg.pausedBadge}</span>`;
+        statusGroup.appendChild(pausedTag);
+      }
+
+      headerLeft.appendChild(statusGroup);
+    }
 
     const headerRight = doc.createElement('div');
     headerRight.className = 'sea-dt-window-controls';
 
-    const isMutHighlightActive = mutationHighlighter.isEnabled();
+    const actionGroup = doc.createElement('div');
+    actionGroup.className = 'sea-dt-action-group';
+
     const highlightBtn = doc.createElement('button');
     highlightBtn.type = 'button';
     highlightBtn.className = `sea-dt-btn ${isMutHighlightActive ? 'sea-dt-btn-highlight-active' : 'sea-dt-btn-secondary'}`;
@@ -881,7 +1130,7 @@ export function mountDevTools(
     highlightBtn.title = isMutHighlightActive
       ? msg.mutationHighlightActiveTitle
       : msg.mutationHighlightInactiveTitle;
-    highlightBtn.innerHTML = `${ICONS.scan}<span>${msg.mutationHighlightLabel}</span>`;
+    highlightBtn.innerHTML = `${ICONS.scan}<span class="sea-dt-btn-label">${msg.mutationHighlightLabel}</span>`;
     highlightBtn.onclick = () => {
       mutationHighlighter.toggle();
       renderUi();
@@ -892,18 +1141,25 @@ export function mountDevTools(
     pauseBtn.className = `sea-dt-btn ${isPaused ? 'sea-dt-btn-warning' : 'sea-dt-btn-secondary'}`;
     pauseBtn.setAttribute('data-devtools-action', 'pause');
     pauseBtn.title = isPaused ? msg.resumeTitle : msg.pauseTitle;
-    pauseBtn.innerHTML = `${isPaused ? ICONS.play : ICONS.pause}<span>${isPaused ? msg.resumeLabel : msg.pauseLabel}</span>`;
+    pauseBtn.innerHTML = `${isPaused ? ICONS.play : ICONS.pause}<span class="sea-dt-btn-label">${isPaused ? msg.resumeLabel : msg.pauseLabel}</span>`;
     pauseBtn.onclick = () => {
       isPaused = !isPaused;
       renderUi();
     };
 
+    actionGroup.appendChild(highlightBtn);
+    actionGroup.appendChild(pauseBtn);
+
     const divider = doc.createElement('span');
     divider.className = 'sea-dt-divider';
+    divider.setAttribute('aria-hidden', 'true');
+
+    const chromeGroup = doc.createElement('div');
+    chromeGroup.className = 'sea-dt-chrome-group';
 
     const minimizeBtn = doc.createElement('button');
     minimizeBtn.type = 'button';
-    minimizeBtn.className = 'sea-dt-btn sea-dt-btn-secondary sea-dt-btn-icon';
+    minimizeBtn.className = 'sea-dt-btn sea-dt-btn-chrome';
     minimizeBtn.setAttribute('data-devtools-action', isMinimized ? 'restore' : 'minimize');
     minimizeBtn.setAttribute(
       'aria-label',
@@ -918,7 +1174,7 @@ export function mountDevTools(
 
     const hideBtn = doc.createElement('button');
     hideBtn.type = 'button';
-    hideBtn.className = 'sea-dt-btn sea-dt-btn-secondary sea-dt-btn-icon sea-dt-btn-danger';
+    hideBtn.className = 'sea-dt-btn sea-dt-btn-chrome sea-dt-btn-danger';
     hideBtn.setAttribute('data-devtools-action', 'hide');
     hideBtn.setAttribute('aria-label', msg.hideAria);
     hideBtn.title = msg.hideTitle;
@@ -929,11 +1185,12 @@ export function mountDevTools(
       renderUi();
     };
 
-    headerRight.appendChild(highlightBtn);
-    headerRight.appendChild(pauseBtn);
+    chromeGroup.appendChild(minimizeBtn);
+    chromeGroup.appendChild(hideBtn);
+
+    headerRight.appendChild(actionGroup);
     headerRight.appendChild(divider);
-    headerRight.appendChild(minimizeBtn);
-    headerRight.appendChild(hideBtn);
+    headerRight.appendChild(chromeGroup);
 
     headerTop.appendChild(headerLeft);
     headerTop.appendChild(headerRight);
@@ -942,6 +1199,11 @@ export function mountDevTools(
     if (!isMinimized) {
       const navBar = doc.createElement('div');
       navBar.className = 'sea-dt-nav-bar';
+
+      navBar.appendChild(statGroup);
+
+      const tabsScroll = doc.createElement('div');
+      tabsScroll.className = 'sea-dt-tabs-scroll';
 
       const tabsNav = doc.createElement('nav');
       tabsNav.className = 'sea-dt-segmented';
@@ -967,28 +1229,8 @@ export function mountDevTools(
         tabsNav.appendChild(tabBtn);
       }
 
-      navBar.appendChild(tabsNav);
-
-      if (isMutHighlightActive) {
-        const mutBadge = doc.createElement('span');
-        mutBadge.className = 'sea-dt-badge';
-        mutBadge.style.color = '#22d3ee';
-        mutBadge.style.background = 'rgba(34,211,238,0.12)';
-        mutBadge.style.borderColor = 'rgba(34,211,238,0.35)';
-        mutBadge.innerHTML = `${ICONS.scan}<span>${msg.mutationActiveBadge}</span>`;
-        navBar.appendChild(mutBadge);
-      }
-
-      if (isPaused) {
-        const pausedTag = doc.createElement('span');
-        pausedTag.className = 'sea-dt-badge';
-        pausedTag.style.color = '#fbbf24';
-        pausedTag.style.background = 'rgba(245,158,11,0.12)';
-        pausedTag.style.borderColor = 'rgba(245,158,11,0.3)';
-        pausedTag.textContent = msg.pausedBadge;
-        navBar.appendChild(pausedTag);
-      }
-
+      tabsScroll.appendChild(tabsNav);
+      navBar.appendChild(tabsScroll);
       header.appendChild(navBar);
     }
 
@@ -1052,7 +1294,7 @@ export function mountDevTools(
     searchInput.type = 'text';
     searchInput.className = 'sea-dt-input sea-dt-search-input';
     searchInput.style.flex = '1';
-    searchInput.style.minWidth = '150px';
+    searchInput.style.minWidth = '72px';
     searchInput.placeholder = msg.filterPlaceholder;
     searchInput.value = filterText;
     searchInput.oninput = (e) => {

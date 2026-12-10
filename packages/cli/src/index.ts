@@ -7,7 +7,14 @@ import {
   isFullstackProject,
   type AdapterChoice,
 } from './build-kit';
-import { checkProject } from './checker';
+import {
+  checkProject,
+  findSeaFiles,
+  generateProjectTypecheckModules,
+  type CheckReport,
+  type GeneratedTypecheckEntry,
+  type GenerateTypecheckReport,
+} from './checker';
 import { formatProject } from './format';
 import {
   scaffoldProjectDetailed,
@@ -28,7 +35,14 @@ export {
   type AdapterChoice,
   type BuildFullstackOptions,
 } from './build-kit';
-export { checkProject, findSeaFiles, type CheckReport } from './checker';
+export {
+  checkProject,
+  findSeaFiles,
+  generateProjectTypecheckModules,
+  type CheckReport,
+  type GeneratedTypecheckEntry,
+  type GenerateTypecheckReport,
+} from './checker';
 export { formatProject, type FormatError, type FormatReport } from './format';
 export {
   scaffoldProject,
@@ -57,6 +71,7 @@ export interface ParsedCliArgs {
     | 'build'
     | 'preview'
     | 'check'
+    | 'sea-check'
     | 'format'
     | 'lint'
     | 'create'
@@ -75,8 +90,23 @@ export interface ParsedCliArgs {
   yes: boolean;
   strict: boolean;
   tsc: boolean;
+  noTsc: boolean;
+  emitTypecheck: boolean;
+  json: boolean;
+  quiet: boolean;
   check: boolean;
   fix: boolean;
+}
+
+export interface SeaCheckArgs {
+  target: string;
+  strict: boolean;
+  tsc: boolean;
+  emitTypecheck: boolean;
+  json: boolean;
+  quiet: boolean;
+  help: boolean;
+  version: boolean;
 }
 
 export interface CliIo {
@@ -89,12 +119,14 @@ const HELP_TEXT = `Sea Framework CLI v0.1.1
 
 Usage:
   sea <command> [target] [options]
+  sea-check [target] [options]
 
 Commands:
   dev [root]       Start Vite development server with .sea HMR (default port 3000)
   build [root]     Build production bundle via Vite
   preview [root]   Preview production build locally
   check [root]     Compile and check all .sea files for diagnostics
+  sea-check [root] Standalone .sea + TypeScript typechecker (wraps generateTypecheckModule + tsc --noEmit)
   format [root]    Format all .sea files with prettier-plugin-sea
   lint [root]      Run Sea compiler diagnostics + Prettier format checks
   bench [suite]    Run performance benchmark suite (reactivity, dom, ssr, compiler, bundle)
@@ -117,12 +149,35 @@ General Options:
   --open                     Open browser on start
   --outDir <dir>             Output directory for build (default: dist)
   --adapter <name>           Fullstack deploy adapter (auto, node, static, bun, deno, cloudflare, vercel, vercel-edge, netlify, netlify-edge)
-  --strict                   Treat compiler warnings as errors in check/lint
-  --tsc                      Run tsc --noEmit alongside .sea checks
+  --strict                   Treat compiler warnings as errors in check/lint/sea-check
+  --tsc                      Run tsc --noEmit alongside .sea checks (enabled by default in sea-check)
+  --no-tsc                   Skip tsc --noEmit in sea-check (run .sea compiler diagnostics only)
+  --emit-typecheck           Persist virtual .sea.ts and .d.sea.ts modules under .sea/typecheck/
+  --json                     Emit structured JSON output (sea-check)
+  --quiet                    Suppress success summary logs (sea-check)
   --check                    Verify formatting without writing changes (format)
   --fix                      Auto-format .sea files before running lint checks
   -h, --help                 Show help
   -v, --version              Show version
+`;
+
+const SEA_CHECK_HELP_TEXT = `sea-check v0.1.1 — Standalone Sea SFC & TypeScript Typechecker
+
+Usage:
+  sea-check [root] [options]
+  npx sea-check [root] [options]
+
+Options:
+  --strict           Treat compiler warnings as errors
+  --no-tsc           Skip tsc --noEmit and run .sea compiler diagnostics only
+  --emit-typecheck   Keep generated virtual .sea.ts and .d.sea.ts modules in .sea/typecheck/
+  --json             Print JSON report to stdout
+  --quiet            Suppress success summary output
+  -h, --help         Show help
+  -v, --version      Show version
+
+npm script example:
+  "lint": "sea-check && sea lint"
 `;
 
 function normalizeMode(raw: string | undefined): SeaArchitectureMode | undefined {
@@ -146,6 +201,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   let yes = false;
   let strict = false;
   let tsc = false;
+  let noTsc = false;
+  let emitTypecheck = false;
+  let json = false;
+  let quiet = false;
   let check = false;
   let fix = false;
 
@@ -167,6 +226,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
         yes,
         strict,
         tsc,
+        noTsc,
+        emitTypecheck,
+        json,
+        quiet,
         check,
         fix,
       };
@@ -187,6 +250,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
         yes,
         strict,
         tsc,
+        noTsc,
+        emitTypecheck,
+        json,
+        quiet,
         check,
         fix,
       };
@@ -244,6 +311,16 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       strict = true;
     } else if (arg === '--tsc') {
       tsc = true;
+      noTsc = false;
+    } else if (arg === '--no-tsc') {
+      noTsc = true;
+      tsc = false;
+    } else if (arg === '--emit-typecheck') {
+      emitTypecheck = true;
+    } else if (arg === '--json') {
+      json = true;
+    } else if (arg === '--quiet') {
+      quiet = true;
     } else if (arg === '--check') {
       check = true;
     } else if (arg === '--fix') {
@@ -259,6 +336,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     first === 'build' ||
     first === 'preview' ||
     first === 'check' ||
+    first === 'sea-check' ||
     first === 'format' ||
     first === 'lint' ||
     first === 'bench' ||
@@ -282,9 +360,113 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     yes,
     strict,
     tsc,
+    noTsc,
+    emitTypecheck,
+    json,
+    quiet,
     check,
     fix,
   };
+}
+
+export function parseSeaCheckArgs(argv: string[]): SeaCheckArgs {
+  let strict = false;
+  let tsc = true;
+  let emitTypecheck = false;
+  let json = false;
+  let quiet = false;
+  let help = false;
+  let version = false;
+  let target = '.';
+
+  for (const arg of argv) {
+    if (arg === '-h' || arg === '--help') help = true;
+    else if (arg === '-v' || arg === '--version') version = true;
+    else if (arg === '--strict') strict = true;
+    else if (arg === '--tsc') tsc = true;
+    else if (arg === '--no-tsc') tsc = false;
+    else if (arg === '--emit-typecheck') emitTypecheck = true;
+    else if (arg === '--json') json = true;
+    else if (arg === '--quiet') quiet = true;
+    else if (!arg.startsWith('-')) target = arg;
+  }
+
+  return {
+    target,
+    strict,
+    tsc,
+    emitTypecheck,
+    json,
+    quiet,
+    help,
+    version,
+  };
+}
+
+export async function runSeaCheckCli(argv: string[], io: CliIo = {}): Promise<number> {
+  const log = io.log ?? console.log;
+  const error = io.error ?? console.error;
+  const opts = parseSeaCheckArgs(argv);
+
+  if (opts.help) {
+    log(SEA_CHECK_HELP_TEXT);
+    return 0;
+  }
+  if (opts.version) {
+    log('0.1.1');
+    return 0;
+  }
+
+  const report = checkProject(opts.target, {
+    strict: opts.strict,
+    tsc: opts.tsc,
+    emitTypecheck: opts.emitTypecheck,
+  });
+
+  const ok = report.errors === 0 && report.tscOk;
+
+  if (opts.json) {
+    log(
+      JSON.stringify(
+        {
+          ok,
+          filesChecked: report.filesChecked,
+          errors: report.errors,
+          warnings: report.warnings,
+          tscOk: report.tscOk,
+          emittedDir: report.emittedDir ?? null,
+          emittedFiles: report.emittedFiles ?? [],
+          formatted: report.formatted,
+          diagnostics: report.diagnostics,
+        },
+        null,
+        2
+      )
+    );
+    return ok ? 0 : 1;
+  }
+
+  for (const msg of report.formatted) {
+    error(msg);
+  }
+  if (!report.tscOk && report.tscOutput && report.formatted.length === 0) {
+    error(report.tscOutput);
+  }
+
+  if (!ok) {
+    error(
+      `sea-check failed: ${report.errors} error(s), ${report.warnings} warning(s) across ${report.filesChecked} .sea file(s).`
+    );
+    return 1;
+  }
+
+  if (!opts.quiet) {
+    const modeLabel = opts.tsc ? 'compiler + tsc' : 'compiler';
+    log(
+      `sea-check passed (${modeLabel}): ${report.filesChecked} .sea file(s), ${report.warnings} warning(s).`
+    );
+  }
+  return 0;
 }
 
 function createTerminalPrompt(): (question: string) => Promise<string> {
@@ -410,10 +592,18 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
     return 0;
   }
 
+  if (args.command === 'sea-check') {
+    return runSeaCheckCli(
+      argv.filter((a) => a !== 'sea-check'),
+      io
+    );
+  }
+
   if (args.command === 'check') {
     const report = checkProject(args.target, {
       strict: args.strict,
       tsc: args.tsc,
+      emitTypecheck: args.emitTypecheck,
     });
     for (const msg of report.formatted) {
       error(msg);

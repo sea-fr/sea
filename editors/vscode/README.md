@@ -16,13 +16,13 @@
   - Embedded TypeScript/JavaScript in `<script>`
   - Embedded CSS/PostCSS in `<style>`
   - Embedded HTML with custom Sea blocks and expressions in `<template>`
-  - Highlighting for control-flow blocks (`{#if}`, `{#each}`, `{#await}`, `{#key}`)
-  - Directives highlighting (`:bind`, `:class`, `:style`, `:onclick`, `:ref`, `use:`, `transition:`, `animate:`)
+  - Highlighting for control-flow blocks (`{#if}`, `{#each}`, `{#await}`, `{@html}`, `{@const}`)
+  - Directives highlighting (`bind:*`, `class:*`, `style:*`, `prop:*`, `onclick`, `on:*`, `ref`, `use:`, `transition:`, `animate:`, `client:*`)
 - ⚡ **Compiler Diagnostics**: Instant compiler syntax and semantic error highlighting directly in your editor powered by `@sea/compiler`.
 - 💡 **Intelligent Autocompletion**:
   - Fine-grained reactive primitives (`state`, `derive`, `effect`, `props`, `bindable`, `context`, `createResource`, `optimistic`).
   - Template directives and event handlers with snippet placeholders.
-  - Control-flow template blocks and built-in components (`<Suspense>`, `<ErrorBoundary>`, `<Island>`, `<Portal>`).
+  - Control-flow template blocks and built-in components (`<Boundary>`, `<portal>`, `<RouterView>`, `<Link>`, `<Form>`, `<Await>`).
 - 📖 **Rich Hover Documentation**: Interactive markdown documentation with code examples, parameter types, and reactivity rules for all Sea APIs.
 - 🌳 **Document Outline & Symbols**: Navigate your component structure effortlessly — inspect `<script>`, `<template>`, `<style>`, state variables, functions, and child components in the Outline view.
 - 🪄 **Document Formatting**: Seamless formatting powered by `prettier-plugin-sea`.

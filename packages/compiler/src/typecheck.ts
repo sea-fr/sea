@@ -444,6 +444,12 @@ export function generateTypecheckModule(source: string, filename: string): Typec
     ['state', 'declare function state<T>(initialValue: T): T;'],
     ['derive', 'declare function derive<T>(computation: () => T): T;'],
     ['effect', 'declare function effect(fn: () => void | (() => void)): () => void;'],
+    ['reactive', 'declare function reactive<T extends object>(initial: T): T;'],
+    ['raw', 'declare function raw<T>(proxy: T): T;'],
+    ['isReactive', 'declare function isReactive(val: unknown): boolean;'],
+    ['batch', 'declare function batch<T>(fn: () => T): T;'],
+    ['flushSync', 'declare function flushSync(fn?: () => void): void;'],
+    ['untrack', 'declare function untrack<T>(fn: () => T): T;'],
     ['props', 'declare function props<T extends object = Record<string, any>>(): T;'],
     ['bindable', 'declare function bindable<T = undefined>(defaultValue?: T): T;'],
     ['ref', 'declare function ref<T = any>(initial?: T | null): { current: T | null };'],
@@ -465,7 +471,17 @@ export function generateTypecheckModule(source: string, filename: string): Typec
     ],
     ['onMount', 'declare function onMount(fn: () => void | (() => void)): void;'],
     ['onDestroy', 'declare function onDestroy(fn: () => void): void;'],
+    ['onCleanup', 'declare function onCleanup(fn: () => void): void;'],
+    ['onError', 'declare function onError(fn: (err: unknown) => void): void;'],
     ['tick', 'declare function tick(): Promise<void>;'],
+    [
+      'crossfade',
+      'declare function crossfade(defaults?: Record<string, any>): [any, any];',
+    ],
+    [
+      'stagger',
+      'declare function stagger(index: number, options?: { step?: number; base?: number; max?: number }): number;',
+    ],
   ];
 
   for (const [name, decl] of ambientDecls) {
@@ -474,7 +490,7 @@ export function generateTypecheckModule(source: string, filename: string): Typec
     }
   }
 
-  for (const preset of ['fade', 'fly', 'scale', 'slide', 'flip']) {
+  for (const preset of ['fade', 'fly', 'scale', 'slide', 'flip', 'blur', 'draw']) {
     if (!new RegExp(`\\b${preset}\\b`).test(scriptSrc)) {
       builder.appendLine(
         `declare function ${preset}(node: any, params?: Record<string, any>): { delay?: number; duration?: number; easing?: (t: number) => number; css?: (t: number, u: number) => string; tick?: (t: number, u: number) => void };`

@@ -5,7 +5,15 @@ import type * as bt from './babel-ast';
 import type { LineMap } from './sfc';
 import type { ExpressionInfo } from './types';
 
-export type BindingKind = 'state' | 'derive' | 'prop' | 'prop-rest' | 'props-object' | 'ref' | 'local';
+export type BindingKind =
+  | 'state'
+  | 'derive'
+  | 'prop'
+  | 'prop-rest'
+  | 'props-object'
+  | 'ref'
+  | 'reactive-object'
+  | 'local';
 
 export interface ReactiveBinding {
   name: string;
@@ -570,6 +578,12 @@ export function analyzeScript(
           }
           continue;
         }
+
+        if (calleeName === 'reactive' && decl.id.type === 'Identifier') {
+          const id = decl.id as bt.AstIdentifier;
+          bindings.set(id.name, { name: id.name, kind: 'reactive-object' });
+          continue;
+        }
       }
     }
   }
@@ -868,7 +882,14 @@ export function analyzeScript(
             b.kind === 'derive' ||
             b.kind === 'prop' ||
             b.kind === 'props-object' ||
-            b.kind === 'prop-rest')
+            b.kind === 'prop-rest' ||
+            b.kind === 'reactive-object')
+        ) {
+          fnReactiveBindings.add(id.name);
+        } else if (
+          !b &&
+          importedNames.has(id.name) &&
+          isReactiveObjectAccess(parent, parentKey)
         ) {
           fnReactiveBindings.add(id.name);
         }
@@ -988,6 +1009,23 @@ function isDeclarationOrNonValueIdentifier(
   return false;
 }
 
+function isReactiveObjectAccess(
+  parent: bt.AstNode | null,
+  parentKey: string | null
+): boolean {
+  if (!parent) return false;
+  if (
+    (parent.type === 'MemberExpression' || parent.type === 'OptionalMemberExpression') &&
+    parentKey === 'object'
+  ) {
+    return true;
+  }
+  if (parent.type === 'SpreadElement' && parentKey === 'argument') {
+    return true;
+  }
+  return false;
+}
+
 export interface TemplateLocalBinding {
   runtimeName: string;
   isReactive: boolean;
@@ -1001,7 +1039,8 @@ export function rewriteTemplateExpression(
   lineMap: LineMap,
   filename: string,
   diagnostics: CompilerDiagnostic[],
-  reactiveCallables?: Set<string>
+  reactiveCallables?: Set<string>,
+  importedNames?: Set<string>
 ): ExpressionInfo {
   let parsed: bt.AstNode;
   try {
@@ -1160,7 +1199,13 @@ export function rewriteTemplateExpression(
       }
 
       const binding = bindings.get(id.name);
-      if (!binding || id.start == null || id.end == null) return;
+      if (!binding || id.start == null || id.end == null) {
+        if (!binding && importedNames?.has(id.name) && isReactiveObjectAccess(parent, parentKey)) {
+          hasReactiveRead = true;
+          deps.add(id.name);
+        }
+        return;
+      }
 
       const isShorthandProp =
         parent?.type === 'ObjectProperty' &&
@@ -1188,6 +1233,9 @@ export function rewriteTemplateExpression(
         deps.add(id.name);
         usedRuntimeHelpers.add('restProps');
         s.overwrite(id.start, id.end, `$$restProps($$props, ${JSON.stringify(binding.excludedKeys ?? [])})`);
+      } else if (binding.kind === 'reactive-object') {
+        hasReactiveRead = true;
+        deps.add(id.name);
       }
       return;
     }
@@ -1305,7 +1353,8 @@ export function analyzeBindTarget(
   lineMap: LineMap,
   filename: string,
   diagnostics: CompilerDiagnostic[],
-  reactiveCallables?: Set<string>
+  reactiveCallables?: Set<string>,
+  importedNames?: Set<string>
 ): { expr: ExpressionInfo; setterExpr?: ExpressionInfo; isPair: boolean } {
   const rewrite = (targetExpr: ExpressionInfo) =>
     rewriteTemplateExpression(
@@ -1316,7 +1365,8 @@ export function analyzeBindTarget(
       lineMap,
       filename,
       diagnostics,
-      reactiveCallables
+      reactiveCallables,
+      importedNames
     );
 
   let parsed: bt.AstNode;

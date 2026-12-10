@@ -74,6 +74,24 @@ export interface RequestEvent<
   ) => Promise<number>;
 }
 
+export interface ServerLoadEvent<
+  Params extends Record<string, string> = Record<string, string>,
+  ParentData extends Record<string, unknown> = Record<string, unknown>,
+  RouteId extends string | null = string | null,
+> extends RequestEvent<Params, RouteId> {
+  /**
+   * Resolves merged data returned by parent layout loaders in the active route hierarchy.
+   */
+  readonly parent: () => Promise<ParentData>;
+}
+
+export type ServerLoadFn<
+  Output = unknown,
+  ParentData extends Record<string, unknown> = Record<string, unknown>,
+> = (
+  event: ServerLoadEvent<Record<string, string>, ParentData>
+) => Output | Promise<Output>;
+
 export interface ResolveOptions {
   transformPageChunk?: (input: { html: string; done: boolean }) => string | Promise<string>;
   filterSerializedResponseHeaders?: (name: string, value: string) => boolean;
@@ -98,20 +116,32 @@ export type HandleFetch = (input: {
   fetch: typeof fetch;
 }) => Response | Promise<Response>;
 
+export type HookInit = () => void | Promise<void>;
+
+export type ClientHandleFetch = (input: {
+  request: Request;
+  fetch: typeof fetch;
+}) => Response | Promise<Response>;
+
 export type ClientHandleError = (input: {
   error: unknown;
   status: number;
   message: string;
+  url?: URL;
+  routeId?: string | null;
 }) => Record<string, unknown> | void | Promise<Record<string, unknown> | void>;
 
 export interface ServerHooks {
+  init?: HookInit;
   handle?: Handle;
   handleError?: HandleError;
   handleFetch?: HandleFetch;
 }
 
 export interface ClientHooks {
+  init?: HookInit;
   handleError?: ClientHandleError;
+  handleFetch?: ClientHandleFetch;
 }
 
 export interface HttpErrorBody {

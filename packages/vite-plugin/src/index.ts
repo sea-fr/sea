@@ -70,6 +70,8 @@ export {
 export interface SeaRouterPluginOptions {
   /** Directory to scan for file-based routes. Defaults to `'src/pages'`. */
   pagesDir?: string;
+  /** Directory to scan for param matchers. Defaults to `'src/params'`. */
+  paramsDir?: string;
   /** Base URL path for discovered routes. Defaults to `'/'`. */
   base?: string;
   /** File extensions treated as route files. Defaults to `['.sea', '.ts', '.js', '.mts', '.mjs']`. */
@@ -171,6 +173,19 @@ function findHooksServerFile(projectRoot: string): string | undefined {
   return undefined;
 }
 
+function findHooksClientFile(projectRoot: string): string | undefined {
+  for (const name of [
+    'src/hooks.client.ts',
+    'src/hooks.client.mts',
+    'src/hooks.client.js',
+    'src/hooks.client.mjs',
+  ]) {
+    const abs = path.resolve(projectRoot, name);
+    if (fs.existsSync(abs)) return abs;
+  }
+  return undefined;
+}
+
 function wrapHmrComponent(
   ms: MagicString,
   sourceCode: string,
@@ -245,6 +260,7 @@ function writeIfChanged(targetPath: string, content: string): void {
 function createRouterIntegration(routerOpt: boolean | SeaRouterPluginOptions | undefined) {
   let projectRoot = process.cwd();
   let lastDiscoveredHasServer = false;
+  let lastStaticManifestJson: string | null = null;
 
   const isEnabled = (): boolean => routerOpt !== false;
 
@@ -252,6 +268,7 @@ function createRouterIntegration(routerOpt: boolean | SeaRouterPluginOptions | u
     const obj = typeof routerOpt === 'object' ? routerOpt : {};
     return {
       pagesDir: obj.pagesDir ?? 'src/pages',
+      paramsDir: obj.paramsDir ?? 'src/params',
       base: obj.base ?? '/',
       extensions: obj.extensions ?? DEFAULT_ROUTE_EXTENSIONS,
       dts: obj.dts !== undefined ? obj.dts : '.sea/routes.d.ts',
@@ -260,6 +277,10 @@ function createRouterIntegration(routerOpt: boolean | SeaRouterPluginOptions | u
 
   const getAbsPagesDir = (): string => {
     return path.resolve(projectRoot, getOpts().pagesDir);
+  };
+
+  const getAbsParamsDir = (): string => {
+    return path.resolve(projectRoot, getOpts().paramsDir);
   };
 
   const isFileInPagesDir = (filePath: string): boolean => {
@@ -273,6 +294,16 @@ function createRouterIntegration(routerOpt: boolean | SeaRouterPluginOptions | u
     return getOpts().extensions.includes(ext);
   };
 
+  const isFileInParamsDir = (filePath: string): boolean => {
+    const clean = stripQuery(path.resolve(filePath));
+    const paramsDir = getAbsParamsDir();
+    const rel = path.relative(paramsDir, clean);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      return false;
+    }
+    return ['.ts', '.mts', '.js', '.mjs'].includes(path.extname(clean));
+  };
+
   const syncRoutesAndTypes = async (
     required: boolean,
     writeTypes: boolean
@@ -280,6 +311,7 @@ function createRouterIntegration(routerOpt: boolean | SeaRouterPluginOptions | u
     discovery: DiscoveryModule;
     manifestCode: string;
     serverManifestCode: string;
+    staticManifestJson: string | null;
     dtsCode: string;
     hasServerFeatures: boolean;
   } | null> => {
@@ -291,11 +323,13 @@ function createRouterIntegration(routerOpt: boolean | SeaRouterPluginOptions | u
     const discovered = discovery.discoverRoutes({
       root: projectRoot,
       pagesDir: opts.pagesDir,
+      paramsDir: opts.paramsDir,
       base: opts.base,
       extensions: opts.extensions,
     });
 
     const hooksServerFile = findHooksServerFile(projectRoot);
+    const hooksClientFile = findHooksClientFile(projectRoot);
     const hasServerFeatures = Boolean(
       hooksServerFile ||
         discovered.endpoints.length > 0 ||
@@ -322,11 +356,25 @@ function createRouterIntegration(routerOpt: boolean | SeaRouterPluginOptions | u
     const serverManifestCode = discovery.generateServerRouteManifestModule(discovered, {
       projectRoot,
       hooksServerFile,
+      hooksClientFile,
     });
+    const staticManifestJson =
+      typeof discovery.generateStaticRouteManifestJson === 'function'
+        ? discovery.generateStaticRouteManifestJson(discovered, {
+            hooksServerFile,
+            hooksClientFile,
+          })
+        : null;
+    lastStaticManifestJson = staticManifestJson;
+    if (writeTypes && staticManifestJson && discovered.routes.length > 0) {
+      writeIfChanged(path.resolve(projectRoot, '.sea/routes.manifest.json'), staticManifestJson);
+    }
+
     return {
       discovery,
       manifestCode,
       serverManifestCode,
+      staticManifestJson,
       dtsCode,
       hasServerFeatures,
     };
@@ -342,6 +390,9 @@ function createRouterIntegration(routerOpt: boolean | SeaRouterPluginOptions | u
     isEnabled,
     getAbsPagesDir,
     isFileInPagesDir,
+    getStaticManifestJson(): string | null {
+      return lastStaticManifestJson;
+    },
     hasServerFeatures(): boolean {
       if (lastDiscoveredHasServer) return true;
       if (findHooksServerFile(projectRoot)) return true;
@@ -367,7 +418,10 @@ function createRouterIntegration(routerOpt: boolean | SeaRouterPluginOptions | u
       if (!discovery) {
         throw new Error('[vite-plugin-sea] Failed to load @sea/router/discovery.');
       }
-      return discovery.generateRouterVirtualModule();
+      return discovery.generateRouterVirtualModule({
+        projectRoot,
+        hooksClientFile: findHooksClientFile(projectRoot),
+      });
     },
     attachWatcher(server: ViteDevServer): void {
       if (!isEnabled() || !server.watcher) return;
@@ -375,10 +429,16 @@ function createRouterIntegration(routerOpt: boolean | SeaRouterPluginOptions | u
       if (fs.existsSync(pagesDir)) {
         server.watcher.add?.(pagesDir);
       }
+      const paramsDir = getAbsParamsDir();
+      if (fs.existsSync(paramsDir)) {
+        server.watcher.add?.(paramsDir);
+      }
 
       const handleRouteFileMutation = async (filePath: string): Promise<void> => {
-        const isHooksFile = /hooks\.server\.(?:[cm]?[jt]s)$/i.test(filePath);
-        if (!isHooksFile && !isFileInPagesDir(filePath)) return;
+        const isHooksServer = /hooks\.server\.(?:[cm]?[jt]s)$/i.test(filePath);
+        const isHooksClient = /hooks\.client\.(?:[cm]?[jt]s)$/i.test(filePath);
+        const isParamFile = isFileInParamsDir(filePath);
+        if (!isHooksServer && !isHooksClient && !isParamFile && !isFileInPagesDir(filePath)) return;
 
         try {
           await syncRoutesAndTypes(false, true);
@@ -402,13 +462,17 @@ function createRouterIntegration(routerOpt: boolean | SeaRouterPluginOptions | u
           server.moduleGraph.invalidateModule(serverMod);
         }
 
+        const routerMod = server.moduleGraph?.getModuleById(RESOLVED_VIRTUAL_ROUTER_ID);
+        if (isHooksClient && routerMod) {
+          server.moduleGraph.invalidateModule(routerMod);
+        }
+
         const routesMod = server.moduleGraph?.getModuleById(RESOLVED_VIRTUAL_ROUTES_ID);
         if (routesMod) {
           if (typeof server.reloadModule === 'function') {
             await server.reloadModule(routesMod);
           } else {
             server.moduleGraph.invalidateModule(routesMod);
-            const routerMod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ROUTER_ID);
             if (routerMod) {
               server.moduleGraph.invalidateModule(routerMod);
             }
@@ -469,6 +533,17 @@ export function seaRouter(options: SeaRouterPluginOptions = {}): Plugin {
 
     configureServer(server: ViteDevServer): void {
       integration.attachWatcher(server);
+    },
+
+    generateBundle(): void {
+      const staticManifest = integration.getStaticManifestJson();
+      if (staticManifest) {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'routes.manifest.json',
+          source: staticManifest,
+        });
+      }
     },
   };
 }
@@ -738,6 +813,18 @@ export function sea(options: SeaPluginOptions = {}): Plugin {
       }
 
       return updated;
+    },
+
+    generateBundle(): void {
+      if (!isActive || isDev) return;
+      const staticManifest = routerIntegration.getStaticManifestJson();
+      if (staticManifest) {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'routes.manifest.json',
+          source: staticManifest,
+        });
+      }
     },
   };
 

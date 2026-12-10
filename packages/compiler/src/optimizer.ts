@@ -1,4 +1,4 @@
-import type { CompilerDiagnostic } from '@sea/shared';
+import { isSafeUrl, type CompilerDiagnostic } from '@sea/shared';
 import type { LineMap } from './sfc';
 import {
   analyzeBindTarget,
@@ -9,11 +9,15 @@ import {
 import type {
   BoundaryCatchBranch,
   ElementNode,
+  ElementPropNode,
   ExpressionInfo,
   IfBranch,
   TemplateAst,
   TemplateChild,
 } from './types';
+
+const FOLD_SKIP_ATTRS = new Set(['value', 'checked', 'selected', 'muted', 'indeterminate']);
+const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'xlink:href']);
 
 export interface OptimizationStats {
   staticNodesHoisted: number;
@@ -82,7 +86,8 @@ export function optimizeAndAnalyzeTemplate(
       lineMap,
       filename,
       diagnostics,
-      reactiveCallables
+      reactiveCallables,
+      importedNames
     );
     recordEachLocals(rewritten, locals);
     return rewritten;
@@ -100,7 +105,8 @@ export function optimizeAndAnalyzeTemplate(
       lineMap,
       filename,
       diagnostics,
-      reactiveCallables
+      reactiveCallables,
+      importedNames
     );
     recordEachLocals(res.expr, locals);
     if (res.setterExpr) {
@@ -294,44 +300,102 @@ export function optimizeAndAnalyzeTemplate(
     const isPortal = el.isPortal || (el.tag === 'Portal' && !isShadowedBuiltIn);
     const isComponent = el.isComponent && !isBoundary && !isPortal;
 
-    const newProps = el.props.map((prop) => {
+    const isNativeStandardEl =
+      !isComponent &&
+      !el.isDynamicComponent &&
+      !el.isSlot &&
+      !isBoundary &&
+      !isPortal &&
+      !el.tag.includes('-');
+
+    const newProps: ElementPropNode[] = [];
+    for (const prop of el.props) {
       switch (prop.kind) {
         case 'attribute':
           if (typeof prop.value === 'object') {
-            return { ...prop, value: rewriteExpr(prop.value, locals) };
+            const rewrittenAttrExpr = rewriteExpr(prop.value, locals);
+            if (
+              isNativeStandardEl &&
+              rewrittenAttrExpr.isConstant &&
+              !rewrittenAttrExpr.isReactive &&
+              !FOLD_SKIP_ATTRS.has(prop.name)
+            ) {
+              const cv = rewrittenAttrExpr.constantValue;
+              const lowerName = prop.name.toLowerCase();
+              if (URL_ATTRS.has(lowerName)) {
+                if (typeof cv === 'string' && isSafeUrl(cv)) {
+                  newProps.push({ ...prop, value: cv });
+                }
+                break;
+              }
+              if (lowerName.startsWith('aria-')) {
+                if (cv === null || cv === undefined) break;
+                if (typeof cv === 'boolean') {
+                  newProps.push({ ...prop, value: cv ? 'true' : 'false' });
+                  break;
+                }
+                if (typeof cv === 'string' || typeof cv === 'number') {
+                  newProps.push({ ...prop, value: String(cv) });
+                  break;
+                }
+              } else if (prop.name === 'class' || prop.name === 'style') {
+                if (cv === null || cv === undefined || cv === false) break;
+                if (typeof cv === 'string') {
+                  newProps.push({ ...prop, value: cv });
+                  break;
+                }
+              } else {
+                if (cv === null || cv === undefined || cv === false) break;
+                if (cv === true) {
+                  newProps.push({ ...prop, value: true });
+                  break;
+                }
+                if (typeof cv === 'string' || typeof cv === 'number') {
+                  newProps.push({ ...prop, value: String(cv) });
+                  break;
+                }
+              }
+            }
+            newProps.push({ ...prop, value: rewrittenAttrExpr });
+          } else {
+            newProps.push(prop);
           }
-          return prop;
+          break;
         case 'event':
-          return { ...prop, handler: rewriteExpr(prop.handler, locals) };
+          newProps.push({ ...prop, handler: rewriteExpr(prop.handler, locals) });
+          break;
         case 'class':
         case 'style':
         case 'prop':
         case 'ref':
         case 'spread':
-          return { ...prop, expr: rewriteExpr(prop.expr, locals) };
+          newProps.push({ ...prop, expr: rewriteExpr(prop.expr, locals) });
+          break;
         case 'bind': {
           if (prop.target === 'this' && bindings.get(prop.expr.raw.trim())?.kind === 'ref') {
-            return { ...prop, expr: rewriteExpr(prop.expr, locals) };
+            newProps.push({ ...prop, expr: rewriteExpr(prop.expr, locals) });
+            break;
           }
           const res = rewriteBindExpr(prop.expr, locals);
-          return {
+          newProps.push({
             ...prop,
             expr: res.expr,
             setterExpr: res.setterExpr,
             isPair: res.isPair,
-          };
+          });
+          break;
         }
         case 'use':
-          return prop.expr ? { ...prop, expr: rewriteExpr(prop.expr, locals) } : prop;
         case 'transition':
         case 'animate':
-          return prop.expr ? { ...prop, expr: rewriteExpr(prop.expr, locals) } : prop;
         case 'client':
-          return prop.expr ? { ...prop, expr: rewriteExpr(prop.expr, locals) } : prop;
+          newProps.push(prop.expr ? { ...prop, expr: rewriteExpr(prop.expr, locals) } : prop);
+          break;
         case 'slot-target':
-          return prop;
+          newProps.push(prop);
+          break;
       }
-    });
+    }
 
     const newChildren = processChildren(el.children, locals);
 

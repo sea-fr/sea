@@ -624,4 +624,87 @@ describe('@sea/compiler end-to-end compilation', () => {
       expect(domCode).not.toContain('generateSsrCode');
     }
   });
+
+  it('emits $$template(..., true) for SVG control blocks regardless of whitespace or sibling count', () => {
+    const source = `
+<script lang="ts">
+  let show = state(true);
+  let points = state([{ id: 1, x: 10, y: 20 }]);
+  let htmlActive = state(true);
+</script>
+<template>
+  <svg viewBox="0 0 100 100">
+    {#if show}
+      <circle cx="10" cy="10" r="4" />
+      <rect x="20" y="20" width="8" height="8" />
+    {/if}
+    {#each points as pt (pt.id)}
+      <circle cx={pt.x} cy={pt.y} r="2" />
+    {/each}
+    <foreignObject width="40" height="40">
+      {#if htmlActive}
+        <span class="label">Overlay</span>
+      {/if}
+    </foreignObject>
+  </svg>
+</template>
+`;
+    const res = compile(source, { filename: 'SvgControl.sea', target: 'dom' });
+    expect(res.diagnostics).toEqual([]);
+    assertValidEsm(res.code);
+
+    // SVG control fragments must pass `, true` even with whitespace and multiple sibling SVG elements
+    expect(res.code).toContain('<circle cx=\\"10\\" cy=\\"10\\" r=\\"4\\"></circle>');
+    expect(res.code).toContain('<rect x=\\"20\\" y=\\"20\\" width=\\"8\\" height=\\"8\\"></rect>\\n    ", true)');
+    expect(res.code).toContain('<circle r=\\"2\\"></circle>\\n    ", true)');
+    // <foreignObject> children stay in HTML namespace (no `, true`)
+    expect(res.code).toContain('<span class=\\"label\\">Overlay</span>\\n      ");');
+  });
+
+  it('automatically tracks local and imported reactive() store accesses across templates and helpers without derive()', () => {
+    const source = `
+<script lang="ts">
+  import { counterStore } from './store';
+  import Child from './Child.sea';
+  import { reactive } from '@sea/runtime';
+
+  const localStore = reactive({ label: 'Hi', items: [{ id: 1, text: 'First' }] });
+
+  function getDoubleStoreCount() {
+    return counterStore.count * 2;
+  }
+</script>
+<template>
+  <div class:active={counterStore.active} style:color={localStore.label}>
+    <p>{counterStore.count}</p>
+    <p>{getDoubleStoreCount()}</p>
+    <input bind:value={counterStore.name} />
+    <Child count={counterStore.count} />
+    {#if counterStore.active}
+      <span>Open</span>
+    {/if}
+    {#each counterStore.items as item (item.id)}
+      <li>{item.text}</li>
+    {/each}
+    {#each localStore.items as l (l.id)}
+      <span>{l.text}</span>
+    {/each}
+  </div>
+</template>
+`;
+    const res = compile(source, { filename: 'StoreConsumer.sea', target: 'dom' });
+    expect(res.diagnostics).toEqual([]);
+    assertValidEsm(res.code);
+
+    expect(res.meta.reactiveBindings).toContain('localStore');
+    expect(res.code).toContain('$$effect(() => $$setText(');
+    expect(res.code).toContain('counterStore.count');
+    expect(res.code).toContain('getDoubleStoreCount()');
+    expect(res.code).toContain('$$effect(() => $$toggleClass(');
+    expect(res.code).toContain('$$effect(() => $$setStyle(');
+    expect(res.code).toContain('get "count"() { return counterStore.count; }');
+    expect(res.code).toContain('() => counterStore.name, ($v) => (counterStore.name = $v)');
+    expect(res.code).toContain('$$eachBlock(');
+  });
 });
+

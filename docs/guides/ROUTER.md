@@ -25,13 +25,30 @@
 | `src/pages/index.sea` | `/` | Root index route |
 | `src/pages/about.sea` | `/about` | Static route (O(1) lookup) |
 | `src/pages/users/[id].sea` | `/users/:id` | Dynamic segment (`params('id')`) |
-| `src/pages/docs/[...slug].sea` | `/docs/*slug` | Catch-all final segment (`params('slug')`) |
+| `src/pages/users/[id=int].sea` | `/users/:id=int` | Dynamic segment validated by `int` matcher (`src/params/` or built-in) |
+| `src/pages/docs/[...slug=alpha].sea` | `/docs/*slug=alpha` | Catch-all final segment with param matcher |
 | `src/pages/(auth)/login.sea` | `/login` | Route group `(auth)` omitted from URL; scopes `layout.sea` & `error.sea` |
+| `src/pages/(app)/(admin)/users.sea` | `/users` | Nested layout groups combine `(app)` + `(admin)` layouts without altering URL |
 | `src/pages/**/layout.sea` | *(wrapper)* | Persistent layout wrapping child routes via `<slot />` |
 | `src/pages/**/error.sea` | *(boundary)* | Nearest error boundary (`props.error`, `props.reset()`) |
 | `src/pages/not-found.sea` | *(fallback)* | 404 fallback page |
 
-Deterministic route priority always follows **Static > Dynamic > Catch-all > Not Found**, independent of filesystem scan order. Duplicate routes or conflicting dynamic parameter names at the same branch position fail loudly at build time with `SeaRouterError`.
+Deterministic route priority always follows **Static (5) > Matched Dynamic (4) > Dynamic (3) > Matched Catch-all (2) > Catch-all (1) > Not Found**, independent of filesystem scan order. Duplicate routes or conflicting dynamic parameter/matcher names at the same branch position fail loudly at build time with `SeaRouterError`.
+
+### Route Param Matchers (`[param=matcher]` & `src/params/*`)
+
+Restrict dynamic and catch-all segments directly in filenames using `[id=int].sea` or `[...rest=alpha].sea`:
+
+- **Built-in Matchers (`BUILTIN_PARAM_MATCHERS`):** `int`, `uuid`, `slug`, `alpha`, and `hex` work automatically with zero configuration.
+- **Custom Matchers (`src/params/<name>.ts`):** Export a predicate `export const match = (param: string) => ...`, a `RegExp`, a `{ match }` object, or any synchronous **Standard Schema v1** schema (`~standard`, such as Zod or Valibot).
+- **Specificity Fallthrough:** If `/users/[id=int].sea` rejects `/users/ada`, matching falls through deterministically to `/users/[slug].sea` instead of throwing an immediate 404.
+
+```ts
+// src/params/sku.ts — custom matcher usable via src/pages/shop/[code=sku].sea
+export function match(param: string): boolean {
+  return /^SEA-\d{4,}$/.test(param);
+}
+```
 
 ### Mounting via `virtual:sea-router`
 
@@ -167,10 +184,12 @@ Inside any `.sea` page file, named exports `loader`, `guard`, and `meta` are aut
 
 ### Key Runtime Guarantees
 
+- **Cascading Layout Data (`parent()` & `useParentData()`):** Loaders run outer-to-inner with `await parent()` returning merged data from parent layouts cleanly (`page.server.ts` / `.sea` loaders). Components read inherited layout data via `useParentData<T>()` or merged `useRouteData<T>()`.
 - **Chained Async Guards:** Guards execute outer-to-inner and may return `true` / `undefined` (allow), `false` (cancel), `'/login'` or `{ path: '/login', replace: true }` (redirect, protected by a 10-hop circular redirect limit).
 - **Cooperative Cancellation:** Starting a new `navigate()` aborts any in-flight guard, lazy import, or loader `AbortController` from the previous navigation immediately.
 - **Error Boundary Recovery (`error.sea`):** Errors thrown by guards, loaders, or page components render inside the nearest `error.sea` (`error` + `reset` props). Calling `reset()` on a loader/guard failure invokes `router.revalidate()` automatically, and navigating to another route clears active errors automatically.
 - **Explicit Prefetching:** Use `prefetch('/users/:id', { params: { id: '42' } })` or `<Link to="/users/:id" params={{ id: '42' }} prefetch="hover" />` (also supports `"mount"`). Prefetched guards & loaders warm the short-lived transition cache cleanly without triggering zombie loads when a guard denies access.
+- **Universal Client Hooks (`src/hooks.client.ts`):** Export `init()`, `handleFetch({ request, fetch })`, and `handleError({ error, url, routeId, status, message })` in `src/hooks.client.ts` (auto-wired into `virtual:sea-router` by `@sea/vite-plugin`, or pass `hooks` directly to `createRouter({ hooks })`).
 
 ---
 
@@ -312,31 +331,35 @@ return new Response(stream, {
 
 ---
 
-## 9. Progressive `<Form />` & Route Mutations
+## 9. Progressive `<Form />` & Native `<form use:enhance>`
 
-Use `<Form />` (or programmatic `useSubmit()`) for progressively enhanced GET search navigations and POST/PUT/PATCH/DELETE mutations that automatically trigger `router.revalidate()` on completion:
+Use `<Form />` (or native HTML `<form method="POST" use:enhance>` via `@sea/router/enhance` / `@sea/kit`) for progressively enhanced submissions with submitter capture, cancellation, optimistic UI, automatic form reset on success, and `router.revalidate()` on completion:
 
 ```html
-<script>
-  import { Form, useActionData, useIsSubmitting, useLoaderData } from '@sea/router';
+<script lang="ts">
+  import { enhance, useParentData } from '@sea/kit';
 
-  const notes = () => useLoaderData();
-  const actionResult = () => useActionData();
-  const submitting = () => useIsSubmitting();
-
-  async function saveNote({ formData, signal }) {
-    const res = await fetch('/api/notes', { method: 'POST', body: formData, signal });
-    return res.json();
-  }
+  const parent = useParentData<{ viewer: { name: string } | null }>();
+  let saving = state(false);
 </script>
 
 <template>
-  <Form action="/api/notes" method="post" onAction={saveNote} resetOnSuccess>
+  <form
+    method="POST"
+    action="?/saveNote"
+    use:enhance={({ cancel }) => {
+      saving = true;
+      return async ({ result, update }) => {
+        saving = false;
+        await update();
+      };
+    }}
+  >
     <input name="body" required />
-    <button type="submit" disabled={submitting()}>
-      {submitting() ? 'Saving...' : 'Save'}
+    <button type="submit" disabled={saving}>
+      {saving ? 'Saving...' : 'Save'}
     </button>
-  </Form>
+  </form>
 </template>
 ```
 

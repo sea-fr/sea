@@ -62,6 +62,12 @@ function validateSegment(segment: RouteSegment, routeId: string, index: number, 
       );
     }
   }
+  if (segment.matcher !== undefined && !/^[a-zA-Z_$][a-zA-Z0-9_$-]*$/.test(segment.matcher)) {
+    throw new SeaRouterError(
+      'INVALID_ROUTE_PATH',
+      `Route "${routeId}" has invalid param matcher name "${segment.matcher}".`
+    );
+  }
 }
 
 function validateCompiledRecord(record: CompiledRouteRecord, seenIds: Set<string>): void {

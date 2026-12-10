@@ -123,4 +123,33 @@ describe('@sea/router Phase 1 — Architecture & Contracts', () => {
     expect(isRouteManifest({ version: 99, base: '/', routes: [] })).toBe(false);
     expect(() => assertValidRouteManifest({ version: 0 })).toThrowError(SeaRouterError);
   });
+
+  it('exposes dedicated modular subpath @sea/router/core for lean client SPA routing and prunes server/internal utilities', async () => {
+    const core = await import('@sea/router/core');
+    expect(typeof core.createRouter).toBe('function');
+    expect(typeof core.RouterView).toBe('function');
+    expect(typeof core.Link).toBe('function');
+    expect(typeof core.Form).toBe('function');
+    expect(typeof core.Await).toBe('function');
+    expect(typeof core.useParams).toBe('function');
+    expect(typeof core.useLoaderData).toBe('function');
+    expect(typeof core.useParentData).toBe('function');
+    expect(typeof core.invalidate).toBe('function');
+    expect(typeof core.navigate).toBe('function');
+    expect(typeof core.readHydrationState).toBe('function');
+
+    // Verify pruned server HTML/script generators and internal scoring/contract utilities are NOT exposed
+    const raw = core as Record<string, unknown>;
+    expect(raw.createHydrationScriptTag).toBeUndefined();
+    expect(raw.serializeHydrationState).toBeUndefined();
+    expect(raw.serializeRouterError).toBeUndefined();
+    expect(raw.computeRouteScore).toBeUndefined();
+    expect(raw.compareRouteRecords).toBeUndefined();
+    expect(raw.assertValidRouteManifest).toBeUndefined();
+    expect(raw.isRouteManifest).toBeUndefined();
+    expect(raw.parseQueryString).toBeUndefined();
+    expect(raw.stringifyQuery).toBeUndefined();
+    expect(raw.getHistoryEntryKey).toBeUndefined();
+  });
 });
+

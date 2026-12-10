@@ -23,6 +23,7 @@ import {
   type ServerHooks,
   type ServerInvalidateOptions,
   type ServerInvalidateTarget,
+  type ServerLoadEvent,
 } from '@sea/server/kit';
 import { escapeAttr } from '@sea/shared';
 import {
@@ -101,67 +102,195 @@ function isPromiseLike(val: unknown): val is PromiseLike<unknown> {
   );
 }
 
+const EMPTY_RECORD: Readonly<Record<string, unknown>> = Object.freeze({});
+const EMPTY_MODULES: readonly ServerRouteModule[] = Object.freeze([]);
+
 async function resolveDeferredObject(data: unknown): Promise<unknown> {
   if (isPromiseLike(data)) {
     return resolveDeferredObject(await data);
   }
   if (Array.isArray(data)) {
+    let hasPromise = false;
+    for (let i = 0; i < data.length; i++) {
+      if (isPromiseLike(data[i])) {
+        hasPromise = true;
+        break;
+      }
+    }
+    if (!hasPromise) return data;
     return Promise.all(data.map((item) => resolveDeferredObject(item)));
   }
   if (data !== null && typeof data === 'object') {
-    const out: Record<string, unknown> = {};
-    const entries = Object.entries(data as Record<string, unknown>);
-    await Promise.all(
-      entries.map(async ([k, v]) => {
-        out[k] = isPromiseLike(v) ? await v : v;
-      })
-    );
+    const obj = data as Record<string, unknown>;
+    const keys = Object.keys(obj);
+    let hasPromise = false;
+    for (let i = 0; i < keys.length; i++) {
+      if (isPromiseLike(obj[keys[i]!])) {
+        hasPromise = true;
+        break;
+      }
+    }
+    if (!hasPromise) return data;
+    const out: Record<string, unknown> = { ...obj };
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]!;
+      const v = obj[k];
+      if (isPromiseLike(v)) {
+        out[k] = await resolveDeferredObject(v);
+      }
+    }
     return out;
   }
   return data;
 }
 
+interface ServerLoadersOutcome {
+  readonly mergedData: Record<string, unknown> | undefined;
+  readonly layoutOnlyData: Record<string, unknown>;
+  readonly layoutModules: readonly ServerRouteModule[];
+  readonly pageModule: ServerRouteModule | undefined;
+}
+
 async function runServerLoaders(
   route: ServerManifestRoute,
-  event: RequestEvent
-): Promise<Record<string, unknown> | undefined> {
-  const mods: ServerRouteModule[] = [];
-
-  if (route.layoutServerChain && route.layoutServerChain.length > 0) {
-    const loadedLayouts = await Promise.all(
-      route.layoutServerChain.map((entry) => entry.load())
-    );
-    mods.push(...loadedLayouts);
+  event: RequestEvent,
+  cachedPageModule?: ServerRouteModule
+): Promise<ServerLoadersOutcome> {
+  const layoutEntries = route.layoutServerChain ?? [];
+  if (layoutEntries.length === 0 && !route.loadServer && cachedPageModule === undefined) {
+    return {
+      mergedData: undefined,
+      layoutOnlyData: EMPTY_RECORD,
+      layoutModules: EMPTY_MODULES,
+      pageModule: undefined,
+    };
   }
 
-  let pageServerMod: ServerRouteModule | undefined;
-  if (route.loadServer) {
-    pageServerMod = await route.loadServer();
-    mods.push(pageServerMod);
-  }
+  const [layoutModules, pageModule] = await Promise.all([
+    layoutEntries.length > 0
+      ? Promise.all(layoutEntries.map((entry) => entry.load()))
+      : Promise.resolve(EMPTY_MODULES),
+    cachedPageModule !== undefined
+      ? cachedPageModule
+      : route.loadServer
+        ? route.loadServer()
+        : undefined,
+  ]);
 
-  if (mods.length === 0) return undefined;
-
-  const results = await Promise.all(
-    mods.map(async (mod) => {
-      const fn = mod.load ?? mod.loader;
-      if (typeof fn !== 'function') return undefined;
-      return fn(event);
-    })
-  );
-
-  let hasAny = false;
-  let merged: Record<string, unknown> = {};
-  for (const res of results) {
-    if (res !== undefined && res !== null) {
-      hasAny = true;
-      if (typeof res === 'object' && !Array.isArray(res)) {
-        merged = { ...merged, ...(res as Record<string, unknown>) };
+  let hasAnyLoadFn = Boolean(pageModule && (pageModule.load || pageModule.loader));
+  if (!hasAnyLoadFn) {
+    for (let i = 0; i < layoutModules.length; i++) {
+      const mod = layoutModules[i]!;
+      if (mod.load || mod.loader) {
+        hasAnyLoadFn = true;
+        break;
       }
     }
   }
 
-  return hasAny ? merged : undefined;
+  if (!hasAnyLoadFn) {
+    return {
+      mergedData: undefined,
+      layoutOnlyData: EMPTY_RECORD,
+      layoutModules,
+      pageModule,
+    };
+  }
+
+  const layoutPromises: Array<Promise<unknown>> = [];
+
+  for (let i = 0; i < layoutModules.length; i++) {
+    const mod = layoutModules[i]!;
+    const fn = mod.load ?? mod.loader;
+    const ancestorPromises = layoutPromises.slice(0, i);
+
+    const p = (async () => {
+      if (typeof fn !== 'function') return undefined;
+      const loadEvent: ServerLoadEvent = {
+        ...event,
+        parent: async () => {
+          const resolvedAncestors = await Promise.all(ancestorPromises);
+          const merged: Record<string, unknown> = {};
+          for (const item of resolvedAncestors) {
+            if (item && typeof item === 'object' && !Array.isArray(item)) {
+              Object.assign(merged, item as Record<string, unknown>);
+            }
+          }
+          return merged;
+        },
+      };
+      return fn(loadEvent);
+    })();
+
+    // Prevent unhandled rejection noise if an outer layout throws redirect()/error() while sibling promises settle
+    p.catch(() => {});
+    layoutPromises.push(p);
+  }
+
+  let pagePromise: Promise<unknown> | undefined;
+  const pageFn = pageModule?.load ?? pageModule?.loader;
+  if (typeof pageFn === 'function') {
+    const allLayoutPromises = layoutPromises.slice();
+    pagePromise = (async () => {
+      const loadEvent: ServerLoadEvent = {
+        ...event,
+        parent: async () => {
+          const resolvedLayouts = await Promise.all(allLayoutPromises);
+          const merged: Record<string, unknown> = {};
+          for (const item of resolvedLayouts) {
+            if (item && typeof item === 'object' && !Array.isArray(item)) {
+              Object.assign(merged, item as Record<string, unknown>);
+            }
+          }
+          return merged;
+        },
+      };
+      return pageFn(loadEvent);
+    })();
+    pagePromise.catch(() => {});
+  }
+
+  const allPromises = pagePromise ? [...layoutPromises, pagePromise] : layoutPromises;
+  const settled = await Promise.allSettled(allPromises);
+
+  // Rethrow the outermost rejection deterministically (e.g. root auth redirect wins over inner failures)
+  for (const result of settled) {
+    if (result.status === 'rejected') {
+      throw result.reason;
+    }
+  }
+
+  const layoutOnlyData: Record<string, unknown> = {};
+  const parentAccumulator: Record<string, unknown> = {};
+  let hasAny = false;
+
+  for (let i = 0; i < layoutPromises.length; i++) {
+    const res = (settled[i] as PromiseFulfilledResult<unknown>).value;
+    if (res !== undefined && res !== null) {
+      hasAny = true;
+      if (typeof res === 'object' && !Array.isArray(res)) {
+        Object.assign(layoutOnlyData, res as Record<string, unknown>);
+        Object.assign(parentAccumulator, res as Record<string, unknown>);
+      }
+    }
+  }
+
+  if (pagePromise) {
+    const pageRes = (settled[settled.length - 1] as PromiseFulfilledResult<unknown>).value;
+    if (pageRes !== undefined && pageRes !== null) {
+      hasAny = true;
+      if (typeof pageRes === 'object' && !Array.isArray(pageRes)) {
+        Object.assign(parentAccumulator, pageRes as Record<string, unknown>);
+      }
+    }
+  }
+
+  return {
+    mergedData: hasAny ? parentAccumulator : undefined,
+    layoutOnlyData,
+    layoutModules,
+    pageModule,
+  };
 }
 
 function buildActionResponseEnvelope(
@@ -237,8 +366,27 @@ export function createSeaHandler(
     base,
     routes: manifest.routes as unknown as readonly CompiledRouteRecord[],
     notFound: manifest.notFound,
+    paramMatchers: manifest.paramMatchers,
+    preSorted: true,
   };
   const pageMatcher = createRouteMatcher(routeManifest);
+
+  const routeIndexById = new Map<string, number>(
+    manifest.routes.map((r, i) => [r.id, i])
+  );
+
+  const staticHeadParts: string[] = [];
+  if (options.clientStylesheets) {
+    for (const cssHref of options.clientStylesheets) {
+      staticHeadParts.push(
+        `<link rel="stylesheet" href="${escapeAttr(cssHref)}" />`
+      );
+    }
+  }
+  if (options.head) {
+    staticHeadParts.push(options.head);
+  }
+  const staticHeadStr = staticHeadParts.join('\n');
 
   const endpointRecords: CompiledRouteRecord[] = manifest.endpoints.map((ep) => ({
     id: ep.id,
@@ -258,6 +406,8 @@ export function createSeaHandler(
           version: ROUTE_MANIFEST_VERSION,
           base,
           routes: endpointRecords,
+          paramMatchers: manifest.paramMatchers,
+          preSorted: true,
         })
       : null;
 
@@ -276,6 +426,10 @@ export function createSeaHandler(
       isrOption.enabled !== false)
       ? createIsrCoordinator(isrOption ?? {})
       : null;
+  const revalidatePath =
+    isrCoordinator?.options.revalidateEndpoint === false
+      ? null
+      : (isrCoordinator?.options.revalidateEndpoint ?? '/_sea/revalidate');
   const internalRevalidateRequests = new WeakSet<Request>();
 
   const getRuntimeBypassToken = (routeBypass?: string): string | undefined => {
@@ -293,13 +447,21 @@ export function createSeaHandler(
   };
 
   let cachedHooks: ServerHooks | null = options.hooks ?? null;
+  let initPromise: Promise<void> | null = null;
   const resolveHooks = async (): Promise<ServerHooks> => {
-    if (cachedHooks) return cachedHooks;
-    if (manifest.loadHooksServer) {
-      cachedHooks = (await manifest.loadHooksServer()) ?? {};
-      return cachedHooks;
+    if (!cachedHooks) {
+      cachedHooks = manifest.loadHooksServer ? (await manifest.loadHooksServer()) ?? {} : {};
     }
-    return {};
+    if (cachedHooks.init && !initPromise) {
+      initPromise = Promise.resolve(cachedHooks.init()).catch((err) => {
+        initPromise = null;
+        throw err;
+      });
+    }
+    if (initPromise) {
+      await initPromise;
+    }
+    return cachedHooks;
   };
 
   const dispatchEndpointModule = async (
@@ -318,10 +480,6 @@ export function createSeaHandler(
       HEAD: mod.HEAD ?? mod.GET,
     };
 
-    const allowedMethods = Object.entries(handlers)
-      .filter(([, fn]) => typeof fn === 'function')
-      .map(([k]) => k);
-
     const fn = handlers[upper] ?? mod.fallback;
     if (typeof fn === 'function') {
       const res = await fn(event);
@@ -330,6 +488,10 @@ export function createSeaHandler(
       }
       return res;
     }
+
+    const allowedMethods = Object.entries(handlers)
+      .filter(([, f]) => typeof f === 'function')
+      .map(([k]) => k);
 
     if (upper === 'OPTIONS' && allowedMethods.length > 0) {
       return new Response(null, {
@@ -399,11 +561,6 @@ export function createSeaHandler(
         : cleanPath.slice(0, -'/__data.json'.length) || '/'
       : cleanPath;
 
-    const revalidatePath =
-      isrCoordinator?.options.revalidateEndpoint === false
-        ? null
-        : (isrCoordinator?.options.revalidateEndpoint ?? '/_sea/revalidate');
-
     let initialParams: Record<string, string> = {};
     let initialRouteId: string | null = null;
     let matchedEndpoint: ServerManifestEndpoint | undefined;
@@ -448,7 +605,7 @@ export function createSeaHandler(
     };
 
     const recordDependencyTag = (tag: string): void => {
-      if (!tag) return;
+      if (!tag || !isrCoordinator) return;
       collectedTags.add(tag);
       if (resolvedIsrStore && !tagVersionSnapshotPromises.has(tag)) {
         tagVersionSnapshotPromises.set(tag, resolvedIsrStore.getTagVersion(tag));
@@ -487,15 +644,14 @@ export function createSeaHandler(
 
     if (isrCoordinator) {
       await resolveActiveIsrStore(event);
-    }
-
-    // Seed automatic route path tags so invalidate('/path') works automatically on ISR entries
-    recordDependencyTag(targetPathForMatch);
-    if (matchedPageRoute?.fullPath) {
-      recordDependencyTag(matchedPageRoute.fullPath);
-    }
-    if (matchedEndpoint?.fullPath) {
-      recordDependencyTag(matchedEndpoint.fullPath);
+      // Seed automatic route path tags so invalidate('/path') works automatically on ISR entries
+      recordDependencyTag(targetPathForMatch);
+      if (matchedPageRoute?.fullPath) {
+        recordDependencyTag(matchedPageRoute.fullPath);
+      }
+      if (matchedEndpoint?.fullPath) {
+        recordDependencyTag(matchedEndpoint.fullPath);
+      }
     }
 
     // Handle built-in On-Demand Revalidation Webhook (`POST /_sea/revalidate`) when bypassToken configured
@@ -603,8 +759,8 @@ export function createSeaHandler(
               { status: 404 }
             );
           }
-          const serverData = await runServerLoaders(matchedPageRoute, resolvedEvent);
-          const resolvedData = await resolveDeferredObject(serverData ?? {});
+          const loaderOutcome = await runServerLoaders(matchedPageRoute, resolvedEvent);
+          const resolvedData = await resolveDeferredObject(loaderOutcome.mergedData ?? {});
           return json(
             {
               type: 'data',
@@ -737,55 +893,82 @@ export function createSeaHandler(
           if (epRes) return epRes;
         }
 
-        // Run `.server.ts` + `layout.server.ts` loaders
-        const serverData = matchedPageRoute
+        // Run `.server.ts` + `layout.server.ts` loaders concurrently with lazy `parent()` inheritance
+        const loaderOutcome = matchedPageRoute
           ? await runServerLoaders(matchedPageRoute, resolvedEvent)
           : undefined;
+        const serverData = loaderOutcome?.mergedData;
+        const layoutServerData = loaderOutcome?.layoutOnlyData ?? {};
 
-        const pageServerMod = matchedPageRoute?.loadServer
-          ? await matchedPageRoute.loadServer()
-          : undefined;
-        const ssrEnabled = pageServerMod?.ssr !== false;
-        const csrEnabled = pageServerMod?.csr !== false;
+        let ssrEnabled = true;
+        let csrEnabled = true;
+        if (loaderOutcome) {
+          for (const lm of loaderOutcome.layoutModules) {
+            if (lm.ssr !== undefined) ssrEnabled = lm.ssr;
+            if (lm.csr !== undefined) csrEnabled = lm.csr;
+          }
+          if (loaderOutcome.pageModule?.ssr !== undefined) {
+            ssrEnabled = loaderOutcome.pageModule.ssr;
+          }
+          if (loaderOutcome.pageModule?.csr !== undefined) {
+            csrEnabled = loaderOutcome.pageModule.csr;
+          }
+        }
 
-        // Check `.sea` page module SSR fallback or client/universal loader merge + forward depends()
+        // Check `.sea` page module SSR fallback or client/universal loader merge + forward depends() & parent()
         let requestManifest: RouteManifest = routeManifest;
         if (matchedPageRoute) {
           const targetRouteId = matchedPageRoute.id;
-          requestManifest = {
-            ...routeManifest,
-            routes: routeManifest.routes.map((r) => {
-              if (r.id !== targetRouteId) return r;
-              return {
-                ...r,
-                loader: async (args) => {
-                  const baseLoader = r.loader;
-                  const bridgedArgs = {
-                    ...args,
-                    depends(tagOrUrl: string | URL) {
-                      args.depends?.(tagOrUrl);
-                      resolvedEvent.depends(tagOrUrl);
-                    },
-                  };
-                  const universalData = baseLoader ? await baseLoader(bridgedArgs) : undefined;
-                  if (serverData !== undefined) {
-                    if (
-                      universalData !== null &&
-                      typeof universalData === 'object' &&
-                      !Array.isArray(universalData)
-                    ) {
-                      return {
-                        ...serverData,
-                        ...(universalData as Record<string, unknown>),
-                      };
-                    }
-                    return universalData !== undefined ? universalData : serverData;
+          const targetRouteIdx = routeIndexById.get(targetRouteId);
+          const baseRoute =
+            targetRouteIdx !== undefined ? routeManifest.routes[targetRouteIdx] : undefined;
+          const hasLoader = Boolean(baseRoute?.loader);
+          const hasServerData = serverData !== undefined;
+          const hasLayoutData = Object.keys(layoutServerData).length > 0;
+
+          if (baseRoute && (hasLoader || hasServerData || hasLayoutData)) {
+            const clonedRoutes = routeManifest.routes.slice();
+            clonedRoutes[targetRouteIdx!] = {
+              ...baseRoute,
+              loader: async (args) => {
+                const baseLoader = baseRoute.loader;
+                const bridgedArgs = {
+                  ...args,
+                  depends(tagOrUrl: string | URL) {
+                    args.depends?.(tagOrUrl);
+                    resolvedEvent.depends(tagOrUrl);
+                  },
+                  async parent() {
+                    const clientParent = args.parent ? await args.parent() : {};
+                    return {
+                      ...layoutServerData,
+                      ...clientParent,
+                    };
+                  },
+                };
+                const universalData = baseLoader ? await baseLoader(bridgedArgs) : undefined;
+                if (serverData !== undefined) {
+                  if (
+                    universalData !== null &&
+                    typeof universalData === 'object' &&
+                    !Array.isArray(universalData)
+                  ) {
+                    return {
+                      ...serverData,
+                      ...(universalData as Record<string, unknown>),
+                    };
                   }
-                  return universalData;
-                },
-              };
-            }),
-          };
+                  return universalData !== undefined ? universalData : serverData;
+                }
+                return universalData;
+              },
+            };
+            requestManifest = {
+              ...routeManifest,
+              preSorted: true,
+              routes: clonedRoutes,
+            };
+          }
         }
 
         const resolvedRoute = await resolveRouteRequest({
@@ -810,18 +993,6 @@ export function createSeaHandler(
             ? resolvedRoute.matched.meta.title
             : (options.title ?? 'Sea App');
 
-        const extraHeadParts: string[] = [];
-        if (options.clientStylesheets) {
-          for (const cssHref of options.clientStylesheets) {
-            extraHeadParts.push(
-              `<link rel="stylesheet" href="${escapeAttr(cssHref)}" />`
-            );
-          }
-        }
-        if (options.head) {
-          extraHeadParts.push(options.head);
-        }
-
         if (!ssrEnabled) {
           const hydrationScript = resolvedRoute.getHydrationScript();
           resolvedRoute.dispose();
@@ -836,7 +1007,7 @@ export function createSeaHandler(
             '<meta charset="UTF-8" />',
             '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
             `<title>${metaTitle}</title>`,
-            ...extraHeadParts,
+            ...staticHeadParts,
             hydrationScript,
             '</head>',
             '<body>',
@@ -859,7 +1030,7 @@ export function createSeaHandler(
         const stream = renderRouteDocumentToReadableStream(resolvedRoute.router, {
           title: metaTitle,
           lang: options.lang,
-          head: extraHeadParts.join('\n'),
+          head: staticHeadStr,
           rootId: options.rootId,
           clientScript: csrEnabled ? options.clientScript : undefined,
           signal: resolvedEvent.request.signal,

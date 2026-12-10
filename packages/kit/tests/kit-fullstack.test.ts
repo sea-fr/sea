@@ -488,4 +488,365 @@ describe('@sea/kit — Handler, Form Actions, Endpoints, SSG Prerender & Multi-R
       }
     }
   });
+
+  it('cascades layout parent() data down the route hierarchy to leaf page loader', async () => {
+    const manifest: ServerManifest = {
+      version: 1,
+      base: '/',
+      routes: [
+        {
+          id: 'admin_settings',
+          fullPath: '/admin/settings',
+          segments: [
+            { raw: 'admin', kind: 'static' },
+            { raw: 'settings', kind: 'static' },
+          ],
+          score: 100,
+          isIndex: false,
+          isCatchAll: false,
+          isNotFound: false,
+          layoutChain: [],
+          guardChain: [],
+          meta: {},
+          component: {
+            kind: 'sync',
+            id: 'settings_comp',
+            component: () => '<h1>Admin Settings</h1>' as unknown as Node,
+          },
+          layoutServerChain: [
+            {
+              id: 'root_layout',
+              load: async () => ({
+                load: async () => ({
+                  org: 'Acme Corp',
+                  user: { id: 42, name: 'Alice', role: 'admin' },
+                }),
+              }),
+            },
+            {
+              id: 'admin_layout',
+              load: async () => ({
+                load: async ({ parent }) => {
+                  const p = (await parent()) as { org: string; user: { name: string } };
+                  return {
+                    section: 'Admin Panel',
+                    inheritedOrg: p.org,
+                  };
+                },
+              }),
+            },
+          ],
+          loadServer: async () => ({
+            load: async ({ parent }) => {
+              const p = (await parent()) as {
+                org: string;
+                user: { name: string; role: string };
+                section: string;
+                inheritedOrg: string;
+              };
+              return {
+                title: `${p.section} - ${p.user.name}`,
+                canManage: p.user.role === 'admin',
+                verifiedOrg: p.inheritedOrg,
+              };
+            },
+          }),
+        },
+      ],
+      endpoints: [],
+    };
+
+    const handler = createSeaHandler(manifest);
+
+    // Request data endpoint __data.json
+    const dataReq = new Request('http://localhost/admin/settings/__data.json', {
+      headers: {
+        'x-sea-data': '1',
+        Accept: 'application/json',
+      },
+    });
+    const dataRes = await handler(dataReq);
+    expect(dataRes.status).toBe(200);
+    const dataBody = await dataRes.json();
+    expect(dataBody.data).toEqual({
+      org: 'Acme Corp',
+      user: { id: 42, name: 'Alice', role: 'admin' },
+      section: 'Admin Panel',
+      inheritedOrg: 'Acme Corp',
+      title: 'Admin Panel - Alice',
+      canManage: true,
+      verifiedOrg: 'Acme Corp',
+    });
+
+    // Request full SSR HTML document verifying useParentData() works inside component render
+    const { useParentData } = await import('../src/index');
+    const ssrManifest: ServerManifest = {
+      ...manifest,
+      routes: [
+        {
+          ...manifest.routes[0]!,
+          component: {
+            kind: 'sync',
+            id: 'settings_ssr_comp',
+            component: () => {
+              const data = useParentData<{ org: string; user: { name: string }; title: string }>();
+              return `<main data-org="${data.org}"><h1>${data.title}</h1><p>${data.user.name}</p></main>` as unknown as Node;
+            },
+          },
+        },
+      ],
+    };
+    const ssrHandler = createSeaHandler(ssrManifest);
+    const htmlRes = await ssrHandler(new Request('http://localhost/admin/settings'));
+    expect(htmlRes.status).toBe(200);
+    const html = await htmlRes.text();
+    expect(html).toContain('data-org="Acme Corp"');
+    expect(html).toContain('<h1>Admin Panel - Alice</h1>');
+    expect(html).toContain('<p>Alice</p>');
+  });
+
+  it('runs independent parent and child loaders concurrently, while awaiting parent() short-circuits on parent redirect', async () => {
+    const timeline: string[] = [];
+    let childDbRanAfterRedirect = false;
+
+    const manifest: ServerManifest = {
+      version: 1,
+      base: '/',
+      routes: [
+        {
+          id: 'parallel_route',
+          fullPath: '/parallel',
+          segments: [{ raw: 'parallel', kind: 'static' }],
+          score: 100,
+          isIndex: false,
+          isCatchAll: false,
+          isNotFound: false,
+          layoutChain: [],
+          guardChain: [],
+          meta: {},
+          component: {
+            kind: 'sync',
+            id: 'parallel_comp',
+            component: () => '<p>Parallel</p>' as unknown as Node,
+          },
+          layoutServerChain: [
+            {
+              id: 'root_parallel',
+              load: async () => ({
+                load: async () => {
+                  timeline.push('layout:start');
+                  await new Promise((r) => setTimeout(r, 25));
+                  timeline.push('layout:end');
+                  return { tenant: 'SeaCloud' };
+                },
+              }),
+            },
+          ],
+          loadServer: async () => ({
+            load: async () => {
+              // Child does NOT await parent(), so it starts immediately without waterfall
+              timeline.push('page:start');
+              await new Promise((r) => setTimeout(r, 5));
+              timeline.push('page:end');
+              return { items: [1, 2, 3] };
+            },
+          }),
+        },
+        {
+          id: 'guarded_route',
+          fullPath: '/protected',
+          segments: [{ raw: 'protected', kind: 'static' }],
+          score: 100,
+          isIndex: false,
+          isCatchAll: false,
+          isNotFound: false,
+          layoutChain: [],
+          guardChain: [],
+          meta: {},
+          component: {
+            kind: 'sync',
+            id: 'protected_comp',
+            component: () => '<p>Secret</p>' as unknown as Node,
+          },
+          layoutServerChain: [
+            {
+              id: 'auth_layout',
+              load: async () => ({
+                load: async () => {
+                  redirect(302, '/login');
+                },
+              }),
+            },
+          ],
+          loadServer: async () => ({
+            load: async ({ parent }) => {
+              await parent();
+              childDbRanAfterRedirect = true;
+              return { secret: 'classified' };
+            },
+          }),
+        },
+      ],
+      endpoints: [],
+    };
+
+    const handler = createSeaHandler(manifest);
+
+    // 1. Verify non-waterfall concurrency when child skips parent()
+    const parallelRes = await handler(new Request('http://localhost/parallel/__data.json'));
+    expect(parallelRes.status).toBe(200);
+    expect(await parallelRes.json()).toEqual({
+      type: 'data',
+      data: { tenant: 'SeaCloud', items: [1, 2, 3] },
+    });
+    expect(timeline.indexOf('page:start')).toBeLessThan(timeline.indexOf('layout:end'));
+
+    // 2. Verify awaiting parent() skips child work when parent throws redirect()
+    const protectedRes = await handler(new Request('http://localhost/protected'));
+    expect(protectedRes.status).toBe(302);
+    expect(protectedRes.headers.get('location')).toBe('/login');
+    expect(childDbRanAfterRedirect).toBe(false);
+  });
+
+  it('runs server init once, forwards headers via handleFetch, formats unhandled errors via handleError, and enforces paramMatchers', async () => {
+    let initCount = 0;
+    const errorReports: Array<{ status: number; path: string }> = [];
+
+    const manifest: ServerManifest = {
+      version: 1,
+      base: '/',
+      paramMatchers: {
+        int: /^\d+$/,
+        orderCode: (val) => /^ORD-\d+$/.test(val),
+      },
+      routes: [
+        {
+          id: 'order_by_code',
+          fullPath: '/orders/:code=orderCode',
+          segments: [
+            { raw: 'orders', kind: 'static' },
+            { raw: ':code=orderCode', kind: 'dynamic', name: 'code', matcher: 'orderCode' },
+          ],
+          score: 4000,
+          isIndex: false,
+          isCatchAll: false,
+          isNotFound: false,
+          layoutChain: [],
+          guardChain: [],
+          meta: {},
+          component: { kind: 'sync', id: 'order_comp', component: () => '<p>Order</p>' as unknown as Node },
+          loadServer: async () => ({
+            load: async (event) => {
+              const apiRes = await event.fetch('/api/downstream');
+              const payload = await apiRes.json();
+              return {
+                order: event.params.code,
+                downstreamAuth: payload.authHeader,
+              };
+            },
+          }),
+        },
+        {
+          id: 'crash_route',
+          fullPath: '/crash',
+          segments: [{ raw: 'crash', kind: 'static' }],
+          score: 5000,
+          isIndex: false,
+          isCatchAll: false,
+          isNotFound: false,
+          layoutChain: [],
+          guardChain: [],
+          meta: {},
+          component: { kind: 'sync', id: 'crash_comp', component: () => '<p>Crash</p>' as unknown as Node },
+          loadServer: async () => ({
+            load: async () => {
+              throw new Error('Database connection string leaked');
+            },
+          }),
+        },
+      ],
+      endpoints: [
+        {
+          id: 'downstream_api',
+          fullPath: '/api/downstream',
+          segments: [
+            { raw: 'api', kind: 'static' },
+            { raw: 'downstream', kind: 'static' },
+          ],
+          score: 10000,
+          isCatchAll: false,
+          kind: 'endpoint',
+          load: async () => ({
+            GET: async (event) =>
+              json({ authHeader: event.request.headers.get('authorization') ?? null }),
+          }),
+        },
+      ],
+      loadHooksServer: async () => ({
+        init: async () => {
+          initCount++;
+        },
+        handle: async ({ event, resolve }) => {
+          event.locals.reqTrace = 'trace-123';
+          const res = await resolve(event);
+          res.headers.set('x-sea-hooks', 'active');
+          return res;
+        },
+        handleFetch: ({ event, request, fetch: f }) => {
+          const next = new Request(request, {
+            headers: new Headers([
+              ...Array.from(request.headers.entries()),
+              ['authorization', `Bearer ${String(event.locals.reqTrace)}`],
+            ]),
+          });
+          return f(next);
+        },
+        handleError: ({ error, event, status }) => {
+          errorReports.push({ status, path: event.url.pathname });
+          return {
+            message: 'Safe server error',
+            errorId: `ERR-${status}`,
+            origHidden: error instanceof Error && error.message.includes('leaked'),
+          };
+        },
+      }),
+    };
+
+    const handler = createSeaHandler(manifest);
+
+    // 1. Valid paramMatcher + init() + handle() + handleFetch() forwarding
+    const okRes = await handler(new Request('http://localhost/orders/ORD-777/__data.json'));
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get('x-sea-hooks')).toBe('active');
+    expect(await okRes.json()).toEqual({
+      type: 'data',
+      data: {
+        order: 'ORD-777',
+        downstreamAuth: 'Bearer trace-123',
+      },
+    });
+
+    // 2. Non-matching param yields 404 (on __data.json)
+    const badParamRes = await handler(new Request('http://localhost/orders/invalid/__data.json'));
+    expect(badParamRes.status).toBe(404);
+
+    // 3. Unhandled loader error invokes handleError() cleanly without exposing internal stack
+    const errRes = await handler(new Request('http://localhost/crash/__data.json'));
+    expect(errRes.status).toBe(500);
+    expect(await errRes.json()).toEqual({
+      type: 'error',
+      status: 500,
+      error: {
+        message: 'Safe server error',
+        errorId: 'ERR-500',
+        origHidden: true,
+      },
+    });
+    expect(errorReports).toEqual([{ status: 500, path: '/crash/__data.json' }]);
+
+    // init() executed exactly once across all handled requests
+    expect(initCount).toBe(1);
+  });
 });
+
+

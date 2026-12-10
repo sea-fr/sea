@@ -25,7 +25,7 @@ function increment() {
 </script>
 
 <template>
-  <button :onclick="increment">Count: {count}</button>
+  <button onclick={increment}>Count: {count}</button>
 </template>
 `;
     service.openDocument(uri, text, 1);
@@ -77,8 +77,9 @@ let count =
 
     // Directive completion inside element
     const dirComps = service.getCompletions(uri, { line: 5, character: 8 });
-    expect(dirComps.items.some((i) => i.label.startsWith(':bind'))).toBe(true);
-    expect(dirComps.items.some((i) => i.label.startsWith(':class'))).toBe(true);
+    expect(dirComps.items.some((i) => i.label.startsWith('bind:'))).toBe(true);
+    expect(dirComps.items.some((i) => i.label.startsWith('class:'))).toBe(true);
+    expect(dirComps.items.some((i) => i.label === 'onclick')).toBe(true);
 
     // Root context completion
     const rootComps = service.getCompletions(uri, { line: 7, character: 0 });
@@ -118,7 +119,7 @@ function handleReset() {
 
 <template>
   <Header />
-  <button :onclick="handleReset">Reset</button>
+  <button onclick={handleReset}>Reset</button>
 </template>
 
 <style>
@@ -813,5 +814,52 @@ let score = state(100);
 
     send({ jsonrpc: '2.0', id: 4, method: 'shutdown', params: {} });
     await new Promise((r) => setTimeout(r, 40));
+  });
+
+  it('provides completions, hover docs, and clean diagnostics for reactive, crossfade, stagger, blur, and draw', () => {
+    const service = createSeaLanguageService();
+    const uri = 'file:///workspace/EcosystemDX.sea';
+    const text = `<script lang="ts">
+  const appStore = reactive({ open: false });
+  const [send, receive] = crossfade({ duration: 200 });
+</script>
+
+<template>
+  <div in:receive={{ key: 'box' }} out:send={{ key: 'box' }} transition:blur={{ amount: 6 }}>
+    <svg viewBox="0 0 24 24">
+      <path d="M2 12 L22 12" transition:draw={{ duration: 300, delay: stagger(1) }} />
+    </svg>
+  </div>
+</template>
+`;
+    service.openDocument(uri, text, 1);
+    const diags = service.getDiagnostics(uri);
+    expect(diags.filter((d) => d.severity === DiagnosticSeverity.Error)).toEqual([]);
+
+    const scriptCompletions = service.getCompletions(uri, { line: 1, character: 2 });
+    const scriptLabels = scriptCompletions.items.map((i) => i.label);
+    expect(scriptLabels).toContain('reactive');
+    expect(scriptLabels).toContain('crossfade');
+    expect(scriptLabels).toContain('stagger');
+
+    const attrCompletions = service.getCompletions(uri, { line: 6, character: 60 });
+    const attrLabels = attrCompletions.items.map((i) => i.label);
+    expect(attrLabels).toContain('transition:blur');
+    expect(attrLabels).toContain('transition:draw');
+
+    const hoverReactive = service.getHover(uri, { line: 1, character: 21 });
+    const reactiveDoc =
+      typeof hoverReactive?.contents === 'string'
+        ? hoverReactive.contents
+        : hoverReactive?.contents.value;
+    expect(reactiveDoc).toContain('reactive<T extends object>');
+
+    const hoverCrossfade = service.getHover(uri, { line: 2, character: 28 });
+    const crossfadeDoc =
+      typeof hoverCrossfade?.contents === 'string'
+        ? hoverCrossfade.contents
+        : hoverCrossfade?.contents.value;
+    expect(crossfadeDoc).toContain('crossfade');
+    service.dispose();
   });
 });

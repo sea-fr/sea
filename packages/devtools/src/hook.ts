@@ -304,7 +304,7 @@ export class SeaDevToolsHookImpl implements SeaDevToolsHook, DevToolsController 
 
     let state: DevToolsNodeState = 'clean';
     if (tracked.subscriberNode) {
-      const s = tracked.subscriberNode.state;
+      const s = tracked.subscriberNode.state & 0b11;
       state = s === 2 ? 'dirty' : s === 1 ? 'check' : 'clean';
     }
 

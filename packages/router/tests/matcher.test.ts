@@ -130,4 +130,65 @@ describe('@sea/router Phase 2 — Matcher & Path Parsing', () => {
 
     expect(() => buildPath('/users/:id')).toThrowError(/Missing required route parameter "id"/);
   });
+
+  it('validates route parameters with built-in matchers, custom functions/RegExp, and Standard Schema v1', () => {
+    expect(parseRoutePath('/users/:id=int').segments).toEqual([
+      { raw: 'users', kind: 'static' },
+      { raw: ':id=int', kind: 'dynamic', name: 'id', matcher: 'int' },
+    ]);
+    expect(parseRoutePath('/files/*path=alpha').fullPath).toBe('/files/*path=alpha');
+
+    const manifest: RouteManifest = {
+      version: ROUTE_MANIFEST_VERSION,
+      base: '/',
+      paramMatchers: {
+        sku: (val) => /^SKU-\d{3}$/.test(val),
+        versioned: {
+          '~standard': {
+            validate(v) {
+              return typeof v === 'string' && /^v\d+$/.test(v)
+                ? { value: v }
+                : { issues: [{ message: 'Invalid version tag' }] };
+            },
+          },
+        },
+        even: { match: (v) => /^\d+$/.test(v) && Number(v) % 2 === 0 },
+      },
+      routes: [
+        makeRecord('user_fallback', '/users/:slug'),
+        makeRecord('user_int', '/users/:id=int'),
+        makeRecord('item_uuid', '/items/:id=uuid'),
+        makeRecord('product_sku', '/products/:code=sku'),
+        makeRecord('api_ver', '/api/:ver=versioned/info'),
+        makeRecord('even_num', '/even/:num=even'),
+      ],
+    };
+
+    const matcher = createRouteMatcher(manifest);
+
+    // Specific int matcher beats sibling unconstrained dynamic [slug]
+    const intHit = matcher.match('/users/42');
+    expect(intHit.route.id).toBe('user_int');
+    expect(intHit.params).toEqual({ id: '42' });
+
+    const slugHit = matcher.match('/users/ada-lovelace');
+    expect(slugHit.route.id).toBe('user_fallback');
+    expect(slugHit.params).toEqual({ slug: 'ada-lovelace' });
+
+    // Built-in uuid matcher
+    expect(matcher.match('/items/550e8400-e29b-41d4-a716-446655440000').route.id).toBe('item_uuid');
+    expect(matcher.match('/items/not-a-uuid').isNotFound).toBe(true);
+
+    // Custom function, Standard Schema, and `{ match }` matchers
+    expect(matcher.match('/products/SKU-123').route.id).toBe('product_sku');
+    expect(matcher.match('/products/abc').isNotFound).toBe(true);
+    expect(matcher.match('/api/v2/info').route.id).toBe('api_ver');
+    expect(matcher.match('/api/latest/info').isNotFound).toBe(true);
+    expect(matcher.match('/even/8').route.id).toBe('even_num');
+    expect(matcher.match('/even/7').isNotFound).toBe(true);
+
+    // buildPath strips matcher suffixes cleanly
+    expect(buildPath('/users/:id=int', { params: { id: '99' } })).toBe('/users/99');
+    expect(buildPath('/files/*path=alpha', { params: { path: 'a/b' } })).toBe('/files/a/b');
+  });
 });

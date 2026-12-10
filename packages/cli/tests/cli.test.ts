@@ -450,6 +450,123 @@ let count=state(0)
       expect(lintCode, `Scoped template ${tpl.id} failed sea lint`).toBe(0);
     }
   });
+
+  it('runs standalone `sea-check` CLI with generateTypecheckModule, --json, --no-tsc, --emit-typecheck, and binary routing', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { generateProjectTypecheckModules, parseSeaCheckArgs, runSeaCheckCli } = await import(
+      '@sea/cli'
+    );
+
+    expect(parseSeaCheckArgs(['./src', '--strict', '--json', '--emit-typecheck'])).toEqual({
+      target: './src',
+      strict: true,
+      tsc: true,
+      emitTypecheck: true,
+      json: true,
+      quiet: false,
+      help: false,
+      version: false,
+    });
+    expect(parseSeaCheckArgs(['--no-tsc']).tsc).toBe(false);
+
+    const dir = makeTempDir();
+    const projectDir = path.join(dir, 'sea-check-proj');
+    scaffoldProject(projectDir, 'sea-check-proj');
+
+    const nm = path.join(projectDir, 'node_modules');
+    const nmSea = path.join(nm, '@sea');
+    const nmBabel = path.join(nm, '@babel');
+    fs.mkdirSync(nmSea, { recursive: true });
+    fs.mkdirSync(nmBabel, { recursive: true });
+    for (const pkg of ['shared', 'reactivity', 'dom', 'runtime', 'compiler', 'types', 'cli']) {
+      fs.symlinkSync(
+        path.resolve(process.cwd(), 'packages', pkg),
+        path.join(nmSea, pkg),
+        'dir'
+      );
+    }
+    fs.symlinkSync(
+      path.resolve(process.cwd(), 'node_modules/typescript'),
+      path.join(nm, 'typescript'),
+      'dir'
+    );
+    fs.symlinkSync(
+      path.resolve(process.cwd(), 'node_modules/@babel/parser'),
+      path.join(nmBabel, 'parser'),
+      'dir'
+    );
+
+    // 1. generateProjectTypecheckModules emits .sea.ts + .d.sea.ts + tsconfig.json
+    const genReport = generateProjectTypecheckModules(projectDir);
+    expect(genReport.entries).toHaveLength(1);
+    expect(fs.existsSync(genReport.entries[0]!.tsPath)).toBe(true);
+    expect(fs.existsSync(genReport.entries[0]!.dtsPath)).toBe(true);
+    expect(fs.existsSync(genReport.tsconfigPath)).toBe(true);
+    fs.rmSync(genReport.outDir, { recursive: true, force: true });
+
+    // 2. runSeaCheckCli clean pass + --json output
+    const jsonLogs: string[] = [];
+    const jsonCode = await runSeaCheckCli([projectDir, '--json', '--emit-typecheck'], {
+      log: (m) => jsonLogs.push(m),
+      error: () => {},
+    });
+    expect(jsonCode).toBe(0);
+    const parsedJson = JSON.parse(jsonLogs.join('\n')) as {
+      ok: boolean;
+      filesChecked: number;
+      tscOk: boolean;
+      emittedDir: string | null;
+      emittedFiles: string[];
+    };
+    expect(parsedJson.ok).toBe(true);
+    expect(parsedJson.filesChecked).toBe(1);
+    expect(parsedJson.tscOk).toBe(true);
+    expect(parsedJson.emittedDir).toBeTruthy();
+    expect(parsedJson.emittedFiles.length).toBeGreaterThanOrEqual(3);
+
+    // 3. Passing --strict turns compiler warnings into failure
+    fs.writeFileSync(
+      path.join(projectDir, 'src/Warn.sea'),
+      `<template><div foo:bar="x">warn</div></template>\n`,
+      'utf8'
+    );
+    const nonStrictCode = await runSeaCheckCli([projectDir, '--no-tsc'], {
+      log: () => {},
+      error: () => {},
+    });
+    expect(nonStrictCode).toBe(0);
+
+    const strictErrors: string[] = [];
+    const strictCode = await runSeaCheckCli([projectDir, '--no-tsc', '--strict'], {
+      log: () => {},
+      error: (m) => strictErrors.push(m),
+    });
+    expect(strictCode).toBe(1);
+    expect(strictErrors.join('\n')).toContain('SEA213');
+
+    // Clean Warn.sea and add a real TS type error in App.sea for binary test
+    fs.rmSync(path.join(projectDir, 'src/Warn.sea'));
+    const cliDistBin = path.resolve(process.cwd(), 'packages/cli/dist/bin.mjs');
+    if (fs.existsSync(cliDistBin)) {
+      const binDir = path.join(dir, 'bin');
+      fs.mkdirSync(binDir, { recursive: true });
+      const seaCheckLink = path.join(binDir, 'sea-check');
+      fs.symlinkSync(cliDistBin, seaCheckLink);
+      const cleanOut = execFileSync(process.execPath, [seaCheckLink, projectDir, '--no-tsc'], {
+        encoding: 'utf8',
+      });
+      expect(cleanOut).toContain('sea-check passed');
+    }
+
+    // Also supported via `sea sea-check`
+    const subCmdLogs: string[] = [];
+    const subCode = await runCli(['sea-check', projectDir, '--no-tsc'], {
+      log: (m) => subCmdLogs.push(m),
+      error: () => {},
+    });
+    expect(subCode).toBe(0);
+    expect(subCmdLogs.join('\n')).toContain('sea-check passed');
+  });
 });
 
 

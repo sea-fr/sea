@@ -13,7 +13,7 @@ import {
   type Owner,
   type Signal,
 } from '@sea/reactivity';
-import { attachRef } from './attrs';
+import { attachRef, syncDelegatedRoots } from './attrs';
 import {
   findMatchingOpenMarker,
   isHydrateHandle,
@@ -165,6 +165,7 @@ export function mountComponent<P extends object>(
       removeRange(start, anchor);
     }
     anchor.parentNode?.insertBefore(node, anchor);
+    syncDelegatedRoots(anchor);
   }
 }
 
@@ -277,6 +278,7 @@ export function dynamicComponent<P extends object>(
           runWithOwner(compOwner, () => attachRef(target, refObj));
         }
         anchor.parentNode?.insertBefore(node, anchor);
+        syncDelegatedRoots(anchor);
       }
     });
   });
@@ -555,6 +557,7 @@ export function portal(
     activeOwner = bodyOwner;
     const node = runWithOwner(bodyOwner, renderBody);
     container.insertBefore(node, pEnd);
+    syncDelegatedRoots(container);
   };
 
   onCleanup(() => {

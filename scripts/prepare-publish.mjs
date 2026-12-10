@@ -16,6 +16,7 @@ export const PACKAGE_ORDER = [
   'compiler',
   'prettier-plugin',
   'dom',
+  'icons',
   'runtime',
   'router',
   'kit',

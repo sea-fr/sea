@@ -10,7 +10,7 @@ npm install @sea/kit
 
 ## Official Entry Points & Adapters
 
-- `@sea/kit` — Core `createSeaHandler`, `defineConfig`, `loadSeaConfig`, `prerenderSite`, `createSeaBuilder`, `json`, `redirect`, `fail`, `sequence`
+- `@sea/kit` — Core `createSeaHandler`, `defineConfig`, `loadSeaConfig`, `prerenderSite`, `createSeaBuilder`, `action`, `enhance`, `useParentData`, `useRouteData`, `json`, `redirect`, `fail`, `sequence`, plus `ServerHooks` / `ClientHooks` (`init`, `handle`, `handleFetch`, `handleError`) & route `paramMatchers`
 - `@sea/kit/edge` — Edge helpers (`createEdgeHandler`, `composeEdgeMiddleware`, `matchesEdgeMatcher`, `withEdgeDynamicEnv`)
 - `@sea/kit/adapter-node` — Standalone Node.js server (`node build/index.js`)
 - `@sea/kit/adapter-static` — Static HTML / SPA / SSG build output

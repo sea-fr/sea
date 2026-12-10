@@ -17,25 +17,29 @@ for (const entry of fs.readdirSync(packagesDir, { withFileTypes: true })) {
   const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
   if (typeof pkgJson.name !== 'string' || pkgJson.name.length === 0) continue;
 
-  let linkPath;
+  const targetLinks = [];
   if (pkgJson.name.startsWith('@')) {
     const [scope, shortName] = pkgJson.name.split('/');
     if (!scope || !shortName) continue;
-    const pkgScopeDir = path.join(rootDir, 'node_modules', scope);
-    fs.mkdirSync(pkgScopeDir, { recursive: true });
-    linkPath = path.join(pkgScopeDir, shortName);
-  } else {
-    linkPath = path.join(rootDir, 'node_modules', pkgJson.name);
-  }
-
-  try {
-    const stat = fs.lstatSync(linkPath);
-    if (stat.isSymbolicLink() || stat.isDirectory()) {
-      fs.rmSync(linkPath, { recursive: true, force: true });
+    targetLinks.push(path.join(rootDir, 'node_modules', scope, shortName));
+    if (scope === '@sea') {
+      targetLinks.push(path.join(rootDir, 'node_modules', '@sea-fr', shortName));
     }
-  } catch {
-    // link does not exist yet
+  } else {
+    targetLinks.push(path.join(rootDir, 'node_modules', pkgJson.name));
   }
 
-  fs.symlinkSync(pkgPath, linkPath, 'dir');
+  for (const linkPath of targetLinks) {
+    fs.mkdirSync(path.dirname(linkPath), { recursive: true });
+    try {
+      const stat = fs.lstatSync(linkPath);
+      if (stat.isSymbolicLink() || stat.isDirectory() || stat.isFile()) {
+        fs.rmSync(linkPath, { recursive: true, force: true });
+      }
+    } catch {
+      // link does not exist yet
+    }
+
+    fs.symlinkSync(pkgPath, linkPath, 'dir');
+  }
 }

@@ -5,17 +5,18 @@ import type {
   ServerHooks,
   ServerInvalidateOptions,
   ServerInvalidateTarget,
+  ServerLoadEvent,
+  ServerLoadFn,
 } from '@sea/server/kit';
 import type {
   CompiledRouteRecord,
+  ParamMatcher,
   RouteSegment,
 } from '@sea/router';
 
 export type PrerenderOption = boolean | 'auto';
 
-export type ServerLoadFn<T = unknown> = (
-  event: RequestEvent
-) => T | Promise<T>;
+export type { ServerLoadEvent, ServerLoadFn };
 
 export type ServerActionFn<T = unknown> = (
   event: RequestEvent
@@ -165,6 +166,7 @@ export interface ServerManifest {
   readonly routes: readonly ServerManifestRoute[];
   readonly endpoints: readonly ServerManifestEndpoint[];
   readonly notFound?: CompiledRouteRecord;
+  readonly paramMatchers?: Readonly<Record<string, ParamMatcher>>;
   readonly loadHooksServer?: () => Promise<ServerHooks>;
 }
 

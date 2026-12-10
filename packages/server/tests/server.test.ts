@@ -34,6 +34,12 @@ describe('@sea/server SSR engine', () => {
     expect(ssrAttr('title', 'Say "hi" <1> & 2')).toBe(' title="Say &quot;hi&quot; &lt;1&gt; &amp; 2"');
     expect(ssrAttr('disabled', true)).toBe(' disabled');
     expect(ssrAttr('disabled', false)).toBe('');
+    expect(ssrAttr('aria-expanded', true)).toBe(' aria-expanded="true"');
+    expect(ssrAttr('aria-expanded', false)).toBe(' aria-expanded="false"');
+    expect(ssrAttr('ARIA-HIDDEN', false)).toBe(' ARIA-HIDDEN="false"');
+    expect(ssrAttr('aria-expanded', null)).toBe('');
+    expect(ssrAttr('aria-expanded', undefined)).toBe('');
+    expect(ssrAttr('aria-checked', 'mixed')).toBe(' aria-checked="mixed"');
     expect(ssrAttr('href', 'javascript:alert(1)')).toBe('');
     expect(ssrAttr('src', '  data:text/html,<script>1</script>')).toBe('');
     expect(ssrAttr('href', 'https://sea.dev/docs?a=1&b=2')).toBe(
@@ -45,6 +51,8 @@ describe('@sea/server SSR engine', () => {
       id: 'btn-1',
       disabled: true,
       hidden: false,
+      'aria-pressed': false,
+      'aria-expanded': true,
       href: 'javascript:void(0)',
       onclick: () => {},
       ref: { current: null },
@@ -52,6 +60,8 @@ describe('@sea/server SSR engine', () => {
     });
     expect(spreadOut).toContain(' id="btn-1"');
     expect(spreadOut).toContain(' disabled');
+    expect(spreadOut).toContain(' aria-pressed="false"');
+    expect(spreadOut).toContain(' aria-expanded="true"');
     expect(spreadOut).not.toContain('hidden');
     expect(spreadOut).not.toContain('javascript:');
     expect(spreadOut).not.toContain('onclick');

@@ -2,6 +2,7 @@ import {
   isHydrateHandle,
   removeInclusiveRange,
   removeRange,
+  syncDelegatedRoots,
   withHydrationScope,
   type ComponentFn,
   type SlotsMap,
@@ -42,6 +43,7 @@ export function hydrate<P extends object = Record<string, unknown>>(
         removeRange(mountStart, mountEnd);
         container.insertBefore(output, mountEnd);
       }
+      syncDelegatedRoots(container);
     });
   });
 

@@ -1,4 +1,4 @@
-import { removeInclusiveRange, type ComponentFn, type SlotsMap } from '@sea/dom';
+import { removeInclusiveRange, syncDelegatedRoots, type ComponentFn, type SlotsMap } from '@sea/dom';
 import {
   createRoot,
   getOwner,
@@ -88,6 +88,7 @@ export function mount<P extends object = Record<string, unknown>>(
       container.appendChild(mountStart);
       container.appendChild(output);
       container.appendChild(mountEnd);
+      syncDelegatedRoots(container);
     });
   });
 

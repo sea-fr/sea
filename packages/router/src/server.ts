@@ -36,7 +36,7 @@ import {
 import { escapeHtml, isSafeUrl } from '@sea/shared';
 import type { SeaComponent } from '@sea/types';
 import type { AwaitProps } from './types';
-import { isRouterCancelled, registerRouterSsrDelegate } from './ssr-bridge';
+import type { RouterSsrDelegate } from './ssr-bridge';
 
 export {
   DEFAULT_HYDRATION_GLOBAL,
@@ -415,13 +415,13 @@ export function ssrAwait<T = unknown>(
 }
 
 // Register universal SSR delegate for RouterView / Link / Form / Await inside compiled `.sea` components
-registerRouterSsrDelegate({
+(globalThis as Record<symbol, RouterSsrDelegate | null>)[Symbol.for('@sea/router/ssrDelegate')] = {
   isSsrActive: () => getActiveRequestState() !== null,
   renderRouterView: (props) => ssrRouterView(props),
   renderLink: (props, slots) => ssrLink(props, slots as SsrSlotsMap | undefined),
   renderForm: (props, slots) => ssrForm(props, slots as SsrSlotsMap | undefined),
   renderAwait: (props, slots) => ssrAwait(props, slots),
-});
+};
 
 function extractRequestUrl(input: string | URL | Request): {
   rawUrl: string;
@@ -664,7 +664,10 @@ export async function resolveRouteRequest(
 
   const matched = router.currentRoute();
   const err = router.error();
-  const cancelled = isRouterCancelled(router);
+  const cancelledSet = (globalThis as Record<symbol, WeakSet<object> | undefined>)[
+    Symbol.for('@sea/router/cancelledRouters')
+  ];
+  const cancelled = cancelledSet ? cancelledSet.has(router) : false;
   const redirected = !cancelled && matched.location.fullPath !== requestedLoc.fullPath;
   const redirectTo = redirected
     ? `${applyBasePath(matched.location.pathname, router.base)}${matched.location.search}${matched.location.hash}`
