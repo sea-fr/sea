@@ -156,6 +156,7 @@ describe('Public Repository Sync & Release Publishing', () => {
     }
     expect(fs.existsSync(path.join(tmpOut, 'tests', 'cloudflare-deploy.test.ts'))).toBe(false);
     expect(fs.existsSync(path.join(tmpOut, 'tests', 'llms-agent.test.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(tmpOut, 'tests', 'doc-content.test.ts'))).toBe(false);
 
     // Root sanitized package.json keeps release & vscode scripts while dropping website deps
     const syncedPkg = JSON.parse(fs.readFileSync(path.join(tmpOut, 'package.json'), 'utf8'));

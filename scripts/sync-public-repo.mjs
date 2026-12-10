@@ -26,6 +26,7 @@ export const FORBIDDEN_WEBSITE_PATHS = [
   'tests/playground.test.ts',
   'tests/cloudflare-deploy.test.ts',
   'tests/llms-agent.test.ts',
+  'tests/doc-content.test.ts',
   'dev-dist',
 ];
 
@@ -573,6 +574,7 @@ export function syncPublicRepo(rawOpts = {}) {
     'playground.test.ts',
     'cloudflare-deploy.test.ts',
     'llms-agent.test.ts',
+    'doc-content.test.ts',
   ]);
   copyFiltered(path.join(repoRoot, 'tests'), path.join(targetRoot, 'tests'), (srcPath) => {
     return !excludedTests.has(path.basename(srcPath));

@@ -42,6 +42,7 @@ export const PROTECTED_TEST_FILES = new Set([
   'tests/playground.test.ts',
   'tests/cloudflare-deploy.test.ts',
   'tests/llms-agent.test.ts',
+  'tests/doc-content.test.ts',
 ]);
 
 export const ALLOWED_PUBLIC_SYNC_ROOT_FILES = new Set([
