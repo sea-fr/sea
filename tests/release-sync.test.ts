@@ -59,6 +59,7 @@ import {
   scanFileSecurityAndQuality,
 } from '../scripts/review-public-pr.mjs';
 import {
+  ALLOWED_PUBLIC_ROOT_CONFIG_FILES,
   isAllowedPublicToPrivatePath,
   isProtectedPrivatePath,
   syncFromPublicPr,
@@ -1036,6 +1037,47 @@ describe('Public Repository Sync & Release Publishing', () => {
       '// sea-review-ignore SEC002\nconst fn = new Function("return 1");'
     );
     expect(cleanFindings).toEqual([]);
+
+    // Public PR modifying package.json, package-lock.json, pnpm-lock.yaml, bun.lock, or tsconfig.json does not trigger SEC005
+    expect(ALLOWED_PUBLIC_ROOT_CONFIG_FILES.has('package-lock.json')).toBe(true);
+    expect(ALLOWED_PUBLIC_ROOT_CONFIG_FILES.has('pnpm-lock.yaml')).toBe(true);
+    expect(ALLOWED_PUBLIC_ROOT_CONFIG_FILES.has('bun.lock')).toBe(true);
+    expect(ALLOWED_PUBLIC_ROOT_CONFIG_FILES.has('pnpm-workspace.yaml')).toBe(true);
+    expect(ALLOWED_PUBLIC_ROOT_CONFIG_FILES.has('.gitignore')).toBe(true);
+
+    fs.writeFileSync(
+      path.join(tmpPr, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: '@sea-fr/monorepo',
+          version: '1.0.0-rc.1',
+          lockfileVersion: 3,
+          packages: {},
+        },
+        null,
+        2
+      )
+    );
+    fs.writeFileSync(
+      path.join(tmpPr, 'package.json'),
+      JSON.stringify(
+        {
+          name: '@sea-fr/monorepo',
+          version: '1.0.0-rc.1',
+          scripts: { test: 'vitest run' },
+        },
+        null,
+        2
+      )
+    );
+    const lockfileReport = analyzePrChanges({
+      targetDir: tmpPr,
+      files: ['package-lock.json', 'package.json'],
+      checkPublicBoundary: true,
+      checkPrPolicy: false,
+    });
+    expect(lockfileReport.findings.some((f) => f.ruleId === 'SEC005')).toBe(false);
+    expect(lockfileReport.status).toBe('PASS');
 
     // Current repository public codebase passes cleanly with zero findings
     const repoAudit = await reviewPublicPr({ all: true, failOn: 'warn' });

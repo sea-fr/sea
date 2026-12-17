@@ -2,7 +2,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isProtectedPrivatePath, normalizeRelPath } from './sync-from-public-pr.mjs';
+import {
+  ALLOWED_PUBLIC_ROOT_CONFIG_FILES,
+  isProtectedPrivatePath,
+  normalizeRelPath,
+} from './sync-from-public-pr.mjs';
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptsDir, '..');
@@ -173,8 +177,7 @@ export function scanFileSecurityAndQuality(relPath, content, options = {}) {
 
   // SEC005: Forbidden private/website file modification inside a public PR
   if (checkPublicBoundary && isProtectedPrivatePath(norm)) {
-    const allowedPrivateSyncRoot = new Set(['package.json', 'tsconfig.json', 'vitest.config.ts']);
-    if (!allowedPrivateSyncRoot.has(norm)) {
+    if (!ALLOWED_PUBLIC_ROOT_CONFIG_FILES.has(norm)) {
       pushFinding(
         'SEC005',
         'high',

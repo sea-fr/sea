@@ -45,6 +45,20 @@ export const PROTECTED_TEST_FILES = new Set([
   'tests/doc-content.test.ts',
 ]);
 
+export const ALLOWED_PUBLIC_ROOT_CONFIG_FILES = new Set([
+  'package.json',
+  'package-lock.json',
+  'bun.lock',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'tsconfig.json',
+  'tsconfig.base.json',
+  'vitest.config.ts',
+  '.gitignore',
+  '.editorconfig',
+  '.prettierrc',
+]);
+
 export const ALLOWED_PUBLIC_SYNC_ROOT_FILES = new Set([
   'README.md',
   'LICENSE',
@@ -441,11 +455,11 @@ export async function syncFromPublicPr(rawOpts = {}) {
       changedFilesOnly,
     });
 
-    // Root manifests (package.json, tsconfig.json, etc.) are intentionally stripped in public repo; ignore them unless non-root protected violation
+    // Root manifests (package.json, package-lock.json, etc.) are legitimately modified in public PRs; ignore them unless non-root protected violation
     const violations = plan.blocked.filter(
       (b) =>
         b.reason === 'protected-private-path' &&
-        !new Set(['package.json', 'tsconfig.json', 'pnpm-workspace.yaml', '.gitignore']).has(b.path)
+        !ALLOWED_PUBLIC_ROOT_CONFIG_FILES.has(b.path)
     );
 
     if (opts.strict && violations.length > 0) {
