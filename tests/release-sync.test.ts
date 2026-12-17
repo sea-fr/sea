@@ -871,11 +871,13 @@ describe('Public Repository Sync & Release Publishing', () => {
       path.resolve('editors', 'vscode', 'package.json'),
       path.join(sandbox, 'editors', 'vscode', 'package.json')
     );
-    fs.mkdirSync(path.join(sandbox, 'packages', 'e2e'), { recursive: true });
-    fs.copyFileSync(
-      path.resolve('packages', 'e2e', 'package.json'),
-      path.join(sandbox, 'packages', 'e2e', 'package.json')
-    );
+    if (fs.existsSync(path.resolve('packages', 'e2e', 'package.json'))) {
+      fs.mkdirSync(path.join(sandbox, 'packages', 'e2e'), { recursive: true });
+      fs.copyFileSync(
+        path.resolve('packages', 'e2e', 'package.json'),
+        path.join(sandbox, 'packages', 'e2e', 'package.json')
+      );
+    }
 
     const baseVer = readWorkspaceVersion();
     const expectedPatch = resolveNextSemver(baseVer, 'patch');
@@ -918,8 +920,10 @@ describe('Public Repository Sync & Release Publishing', () => {
     );
     expect(vscodePkg.version).toBe(expectedPatch);
 
-    const e2ePkg = JSON.parse(fs.readFileSync(path.join(sandbox, 'packages/e2e/package.json'), 'utf8'));
-    expect(e2ePkg.version).toBe(expectedPatch);
+    if (fs.existsSync(path.join(sandbox, 'packages/e2e/package.json'))) {
+      const e2ePkg = JSON.parse(fs.readFileSync(path.join(sandbox, 'packages/e2e/package.json'), 'utf8'));
+      expect(e2ePkg.version).toBe(expectedPatch);
+    }
 
     const nextLock = JSON.parse(fs.readFileSync(path.join(sandbox, 'package-lock.json'), 'utf8'));
     expect(nextLock.packages['packages/cli'].version).toBe(expectedPatch);

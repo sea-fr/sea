@@ -2,6 +2,43 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
+// Polyfill Map.groupBy and Object.groupBy for Node 20 environments (Vitest DefaultReporter compatibility)
+if (typeof (Map as any).groupBy !== 'function') {
+  (Map as any).groupBy = function <K, T>(items: Iterable<T>, callback: (item: T, index: number) => K): Map<K, T[]> {
+    const map = new Map<K, T[]>();
+    let index = 0;
+    for (const item of items) {
+      const key = callback(item, index++);
+      const group = map.get(key);
+      if (group) {
+        group.push(item);
+      } else {
+        map.set(key, [item]);
+      }
+    }
+    return map;
+  };
+}
+
+if (typeof (Object as any).groupBy !== 'function') {
+  (Object as any).groupBy = function <K extends PropertyKey, T>(
+    items: Iterable<T>,
+    callback: (item: T, index: number) => K
+  ): Record<K, T[]> {
+    const obj = Object.create(null) as Record<K, T[]>;
+    let index = 0;
+    for (const item of items) {
+      const key = callback(item, index++);
+      if (key in obj) {
+        obj[key].push(item);
+      } else {
+        obj[key] = [item];
+      }
+    }
+    return obj;
+  };
+}
+
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
