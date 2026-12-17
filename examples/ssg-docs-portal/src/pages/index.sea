@@ -1,0 +1,65 @@
+<script lang="ts">
+  import { Link, useLoaderData } from '@sea-fr/router';
+  import { createDocsI18n } from '../lib/i18n';
+  import type { PageData } from './$types';
+
+  const data = derive(() => useLoaderData<PageData>());
+  const i18n = createDocsI18n(useLoaderData<PageData>()?.locale ?? 'en');
+
+  effect(() => {
+    const nextLocale = data.locale;
+    if (nextLocale && nextLocale !== i18n.locale()) {
+      void i18n.setLocale(nextLocale, { navigate: false, persist: false });
+    }
+  });
+</script>
+
+<template>
+  <section class="space-y-8">
+    <div class="space-y-3">
+      <span class="text-xs font-mono text-cyan-400">
+        {i18n.t('hero.badge')}
+      </span>
+      <h1 class="text-4xl font-extrabold text-white tracking-tight">
+        {i18n.t('hero.title')}
+      </h1>
+      <p class="text-base text-slate-300 max-w-2xl leading-relaxed">
+        {i18n.t('hero.subtitle')}
+      </p>
+    </div>
+
+    <div class="grid gap-6 md:grid-cols-3">
+      {#each data.features as feat}
+        <article
+          class="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 space-y-2 hover:border-cyan-500/50 transition-colors"
+        >
+          <h2 class="text-base font-semibold text-white">{feat.title}</h2>
+          <p class="text-sm text-slate-300 leading-normal">
+            {feat.description}
+          </p>
+        </article>
+      {/each}
+    </div>
+
+    <div class="flex flex-wrap gap-4 pt-4 border-t border-slate-800">
+      <Link
+        to="/guides/routing"
+        class="rounded-lg bg-cyan-500 hover:bg-cyan-400 px-5 py-2.5 text-sm font-semibold text-slate-950 transition-colors"
+      >
+        Read Routing Guide
+      </Link>
+      <Link
+        to="/contact"
+        class="rounded-lg border border-slate-700 hover:border-cyan-500 px-5 py-2.5 text-sm font-medium text-slate-200 transition-colors"
+      >
+        Send Inquiry
+      </Link>
+      <a
+        href="/index.md"
+        class="rounded-lg border border-slate-800 hover:border-slate-600 px-4 py-2.5 text-xs font-mono text-slate-400 flex items-center gap-1.5"
+      >
+        View Markdown (.md)
+      </a>
+    </div>
+  </section>
+</template>

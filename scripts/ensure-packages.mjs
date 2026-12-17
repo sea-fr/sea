@@ -16,18 +16,25 @@ const requiredOutputs = [
   path.join(rootDir, 'packages/router/dist/discovery.mjs'),
   path.join(rootDir, 'packages/router/dist/server.mjs'),
   path.join(rootDir, 'packages/vite-plugin/dist/index.mjs'),
+  path.join(rootDir, 'packages/motion/dist/index.mjs'),
+  path.join(rootDir, 'packages/forms/dist/index.mjs'),
+  path.join(rootDir, 'packages/i18n/dist/index.mjs'),
 ];
 
 const missing = requiredOutputs.some((p) => !fs.existsSync(p));
 const devtoolsLink = path.join(rootDir, 'node_modules/@sea-fr/devtools');
+const motionLink = path.join(rootDir, 'node_modules/@sea-fr/motion');
 let devtoolsLinked = false;
+let motionLinked = false;
 try {
   devtoolsLinked = fs.lstatSync(devtoolsLink).isSymbolicLink();
+  motionLinked = fs.lstatSync(motionLink).isSymbolicLink();
 } catch {
   devtoolsLinked = false;
+  motionLinked = false;
 }
 
-if (missing || !devtoolsLinked) {
+if (missing || !devtoolsLinked || !motionLinked) {
   execFileSync(process.execPath, [path.join(rootDir, 'scripts/build-all.mjs')], {
     cwd: rootDir,
     stdio: 'inherit',

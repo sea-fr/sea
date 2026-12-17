@@ -18,6 +18,7 @@ import {
   type RouterViewProps,
 } from '@sea/router';
 import {
+  enqueueStreamingScript,
   getActiveRequestState,
   renderDocumentToReadableStream as serverRenderDocumentToReadableStream,
   renderToDocument as serverRenderToDocument,
@@ -32,9 +33,19 @@ import {
   type SsrComponent,
   type SsrRenderResult,
   type SsrSlotsMap,
+  type StreamTimeoutBehavior,
 } from '@sea/server';
+import {
+  buildDeferredResolutionScript,
+  extractStreamingHydrationPayload,
+} from './hydration';
 import { escapeHtml, isSafeUrl } from '@sea/shared';
 import type { SeaComponent } from '@sea/types';
+import {
+  isRouterDevMode,
+  renderDevRouteErrorHtml,
+  type RouteErrorDevContext,
+} from './dev';
 import type { AwaitProps } from './types';
 import type { RouterSsrDelegate } from './ssr-bridge';
 
@@ -114,6 +125,9 @@ export interface RenderRouteStreamOptions {
   readonly onError?: (err: unknown) => void;
   readonly nonce?: string;
   readonly timeoutMs?: number;
+  readonly timeoutBehavior?: StreamTimeoutBehavior;
+  readonly hydrationMode?: 'full' | 'selective';
+  readonly streamDeferredData?: boolean;
   readonly onShellReady?: () => void;
   readonly onAllReady?: () => void;
   readonly onTimeout?: () => void;
@@ -152,7 +166,10 @@ function createSsrDefaultNotFoundView(router: Router): SsrComponent<Record<strin
   };
 }
 
-function renderSsrDefaultErrorHtml(err: unknown): string {
+function renderSsrDefaultErrorHtml(err: unknown, ctx?: RouteErrorDevContext): string {
+  if (isRouterDevMode()) {
+    return renderDevRouteErrorHtml(err, ctx);
+  }
   const message = err instanceof Error ? err.message : String(err);
   return `<div class="sea-router-error"><h2>Route Error</h2><p>${escapeHtml(message)}</p><button type="button">Retry</button></div>`;
 }
@@ -204,7 +221,26 @@ function renderSsrLevel(
         }>;
         return eb({ error: err, reset: () => {} });
       }
-      return renderSsrDefaultErrorHtml(err);
+      const transitionErr = router.error();
+      const phase: RouteErrorDevContext['phase'] =
+        transitionErr != null && err === transitionErr
+          ? 'loader/guard'
+          : depth < resolved.layouts.length
+            ? 'layout'
+            : 'page';
+      const targetComp =
+        phase === 'layout' ? resolved.layouts[depth] : resolved.component;
+      const targetEntry =
+        phase === 'layout' ? match.route.layoutChain[depth] : match.route.component;
+
+      return renderSsrDefaultErrorHtml(err, {
+        routePath: match.route.fullPath,
+        fullPath: match.location.fullPath,
+        phase,
+        component: targetComp,
+        componentId: targetEntry?.id,
+        sourceFile: targetEntry?.sourceFile,
+      });
     }
   );
 }
@@ -459,11 +495,22 @@ function extractErrorHttpStatus(err: unknown): number {
 function buildHydrationStateFromRouter(router: Router): RouterHydrationState {
   const matched = router.currentRoute();
   const err = router.error();
+  const resolved = matched.resolved ?? router.getResolvedComponents(matched.route);
   return {
     url: matched.location.fullPath,
     routeId: matched.route.id,
     data: matched.data,
-    error: err != null ? serializeRouterError(err) : null,
+    error:
+      err != null
+        ? serializeRouterError(err, {
+            routePath: matched.route.fullPath,
+            fullPath: matched.location.fullPath,
+            phase: 'loader/guard',
+            component: resolved.component,
+            componentId: matched.route.component?.id,
+            sourceFile: matched.route.component?.sourceFile,
+          })
+        : null,
   };
 }
 
@@ -554,6 +601,8 @@ export function renderRouteToReadableStream<P extends object = Record<string, un
       onError: options.onError,
       nonce: options.nonce,
       timeoutMs: options.timeoutMs,
+      timeoutBehavior: options.timeoutBehavior,
+      hydrationMode: options.hydrationMode,
       onShellReady: options.onShellReady,
       onAllReady: options.onAllReady,
       onTimeout: options.onTimeout,
@@ -568,21 +617,45 @@ export function renderRouteDocumentToReadableStream<P extends object = Record<st
   router: Router,
   options: RenderRouteDocumentOptions<P> & RenderRouteStreamOptions = {}
 ): ReadableStream<Uint8Array> {
-  const hydrationState = buildHydrationStateFromRouter(router);
+  const rawHydrationState = buildHydrationStateFromRouter(router);
   const includeHydration = options.includeHydrationState !== false;
+  const shouldStreamDeferred = includeHydration && options.streamDeferredData !== false;
+
+  const { sanitizedState, deferred } = shouldStreamDeferred
+    ? extractStreamingHydrationPayload(rawHydrationState)
+    : { sanitizedState: rawHydrationState, deferred: [] };
+
   const hydrationScript = includeHydration
-    ? createHydrationScriptTag(hydrationState, options.hydrationGlobal)
+    ? createHydrationScriptTag(sanitizedState, options.hydrationGlobal, {
+        nonce: options.nonce,
+        bootstrapDeferredBus: deferred.length > 0,
+      })
     : '';
 
   const combinedHead = [options.head ?? '', hydrationScript].filter(Boolean).join('\n');
 
-  const rootComponent: SsrComponent<P> = options.component
+  const innerRootComponent: SsrComponent<P> = options.component
     ? (options.component as unknown as SsrComponent<P>)
     : ((() =>
         ssrRouterView({
           router,
           fallback: options.fallback as SeaComponent<Record<string, unknown>> | undefined,
         })) as unknown as SsrComponent<P>);
+
+  const rootComponent: SsrComponent<P> =
+    deferred.length > 0
+      ? ((props: P, slots?: SsrSlotsMap) => {
+          for (const entry of deferred) {
+            enqueueStreamingScript(
+              entry.promise.then(
+                (val) => buildDeferredResolutionScript(entry.id, true, val),
+                (err) => buildDeferredResolutionScript(entry.id, false, err)
+              )
+            );
+          }
+          return innerRootComponent(props, slots);
+        }) as SsrComponent<P>
+      : innerRootComponent;
 
   return runWithRouter(router, () =>
     serverRenderDocumentToReadableStream({
@@ -598,6 +671,8 @@ export function renderRouteDocumentToReadableStream<P extends object = Record<st
       onError: options.onError,
       nonce: options.nonce,
       timeoutMs: options.timeoutMs,
+      timeoutBehavior: options.timeoutBehavior,
+      hydrationMode: options.hydrationMode,
       onShellReady: options.onShellReady,
       onAllReady: options.onAllReady,
       onTimeout: options.onTimeout,

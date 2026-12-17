@@ -29,12 +29,25 @@ import { escapeAttr } from '@sea/shared';
 import {
   buildIsrCacheControlHeader,
   buildIsrCacheKey,
+  computeWeakEtag,
   constantTimeEqual,
   createIsrCoordinator,
+  matchesIfNoneMatch,
+  mergeVaryHeaders,
   normalizeDependsTag,
+  normalizeRouteCacheConfig,
   normalizeRouteIsrConfig,
+  resolveInheritedRouteCacheConfig,
+  resolveInheritedRouteIsrConfig,
   type NormalizedIsrConfig,
+  type NormalizedRouteCacheConfig,
 } from './isr';
+import {
+  htmlToMarkdown,
+  negotiateResponseFormat,
+  normalizeContentNegotiationConfig,
+  routePathToMdUrl,
+} from './markdown';
 import type {
   IsrCacheEntry,
   IsrCacheStatus,
@@ -317,26 +330,29 @@ function pipeStreamThroughTransformChunk(
 
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const { done, value } = await reader.read();
-      if (done) {
-        const finalTail = decoder.decode();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          const finalTail = decoder.decode();
+          const transformed = await transformPageChunk({
+            html: finalTail,
+            done: true,
+          });
+          if (transformed) {
+            controller.enqueue(encoder.encode(transformed));
+          }
+          controller.close();
+          return;
+        }
+        const chunkText = decoder.decode(value, { stream: true });
         const transformed = await transformPageChunk({
-          html: finalTail,
-          done: true,
+          html: chunkText,
+          done: false,
         });
         if (transformed) {
           controller.enqueue(encoder.encode(transformed));
+          return;
         }
-        controller.close();
-        return;
-      }
-      const chunkText = decoder.decode(value, { stream: true });
-      const transformed = await transformPageChunk({
-        html: chunkText,
-        done: false,
-      });
-      if (transformed) {
-        controller.enqueue(encoder.encode(transformed));
       }
     },
     cancel(reason) {
@@ -417,6 +433,7 @@ export function createSeaHandler(
   const routeById = new Map<string, ServerManifestRoute>(
     manifest.routes.map((r) => [r.id, r])
   );
+  const negConfig = normalizeContentNegotiationConfig(options.contentNegotiation);
 
   const isrOption = options.isr;
   const isrCoordinator =
@@ -555,7 +572,7 @@ export function createSeaHandler(
     const reqMethod = request.method.toUpperCase();
     const isDataReq =
       cleanPath === '/__data.json' || cleanPath.endsWith('/__data.json');
-    const targetPathForMatch = isDataReq
+    const rawTargetPath = isDataReq
       ? cleanPath === '/__data.json'
         ? '/'
         : cleanPath.slice(0, -'/__data.json'.length) || '/'
@@ -568,7 +585,7 @@ export function createSeaHandler(
 
     if (!isDataReq && endpointMatcher) {
       const epMatch = endpointMatcher.match(
-        `${targetPathForMatch}${rawUrl.search}${rawUrl.hash}`
+        `${rawTargetPath}${rawUrl.search}${rawUrl.hash}`
       );
       if (!epMatch.isNotFound) {
         matchedEndpoint = endpointById.get(epMatch.route.id);
@@ -576,6 +593,20 @@ export function createSeaHandler(
         initialRouteId = epMatch.route.id;
       }
     }
+
+    const negotiation = isDataReq
+      ? { format: 'html' as const, via: 'default' as const, routePath: rawTargetPath }
+      : negotiateResponseFormat(
+          request,
+          rawTargetPath,
+          negConfig,
+          Boolean(matchedEndpoint)
+        );
+    const targetPathForMatch = negotiation.routePath;
+    const negotiatedFormat =
+      !isDataReq && !matchedEndpoint && (reqMethod === 'GET' || reqMethod === 'HEAD')
+        ? negotiation.format
+        : 'html';
 
     const pageMatch = pageMatcher.match(
       `${targetPathForMatch}${rawUrl.search}${rawUrl.hash}`
@@ -715,22 +746,60 @@ export function createSeaHandler(
       }
     }
 
-    // Resolve ISR configuration for GET/HEAD page, data, or endpoint routes
+    // Resolve ISR and HTTP Cache-Control configuration for GET/HEAD page, data, or endpoint routes
     let activeIsrConfig: NormalizedIsrConfig | null = null;
-    if (isrCoordinator && (reqMethod === 'GET' || reqMethod === 'HEAD')) {
-      const isrDefaults = {
-        defaultExpiration: isrCoordinator.options.defaultExpiration,
-        defaultStaleWhileRevalidate: isrCoordinator.options.defaultStaleWhileRevalidate,
-        bypassToken: getRuntimeBypassToken(),
-      };
+    let activeCacheConfig: NormalizedRouteCacheConfig | null = null;
+    let isRouteBuffered = options.streaming === false;
+    if (reqMethod === 'GET' || reqMethod === 'HEAD') {
+      const isrDefaults = isrCoordinator
+        ? {
+            defaultExpiration: isrCoordinator.options.defaultExpiration,
+            defaultStaleWhileRevalidate: isrCoordinator.options.defaultStaleWhileRevalidate,
+            bypassToken: getRuntimeBypassToken(),
+          }
+        : undefined;
+
       if (matchedEndpoint) {
         const epMod = await matchedEndpoint.load();
-        activeIsrConfig = normalizeRouteIsrConfig(epMod, undefined, isrDefaults);
+        isRouteBuffered = true;
+        if (isrCoordinator) {
+          activeIsrConfig = normalizeRouteIsrConfig(epMod, undefined, isrDefaults);
+        }
+        activeCacheConfig = normalizeRouteCacheConfig(
+          epMod.cache ?? epMod.cacheControl ?? options.defaultCache
+        );
       } else if (matchedPageRoute) {
-        const pageMod = matchedPageRoute.loadServer
-          ? await matchedPageRoute.loadServer()
-          : undefined;
-        activeIsrConfig = normalizeRouteIsrConfig(pageMod, matchedPageRoute.meta, isrDefaults);
+        const [layoutMods, pageMod] = await Promise.all([
+          matchedPageRoute.layoutServerChain && matchedPageRoute.layoutServerChain.length > 0
+            ? Promise.all(matchedPageRoute.layoutServerChain.map((e) => e.load()))
+            : Promise.resolve(EMPTY_MODULES),
+          matchedPageRoute.loadServer ? matchedPageRoute.loadServer() : Promise.resolve(undefined),
+        ]);
+        if (pageMod?.stream === false) {
+          isRouteBuffered = true;
+        } else if (
+          pageMod?.stream &&
+          typeof pageMod.stream === 'object' &&
+          pageMod.stream.enabled === false
+        ) {
+          isRouteBuffered = true;
+        }
+        if (isrCoordinator) {
+          activeIsrConfig = resolveInheritedRouteIsrConfig(
+            layoutMods,
+            pageMod,
+            matchedPageRoute.meta,
+            isrDefaults
+          );
+        }
+        activeCacheConfig = resolveInheritedRouteCacheConfig(
+          layoutMods,
+          pageMod,
+          matchedPageRoute.meta,
+          options.defaultCache
+        );
+      } else if (options.defaultCache) {
+        activeCacheConfig = normalizeRouteCacheConfig(options.defaultCache);
       }
     }
 
@@ -761,6 +830,15 @@ export function createSeaHandler(
           }
           const loaderOutcome = await runServerLoaders(matchedPageRoute, resolvedEvent);
           const resolvedData = await resolveDeferredObject(loaderOutcome.mergedData ?? {});
+          const dataHeaders: Record<string, string> = {};
+          if (!activeIsrConfig) {
+            dataHeaders['cache-control'] = activeCacheConfig
+              ? activeCacheConfig.headerValue
+              : 'no-store';
+            if (activeCacheConfig && activeCacheConfig.vary.length > 0) {
+              dataHeaders.vary = activeCacheConfig.vary.join(', ');
+            }
+          }
           return json(
             {
               type: 'data',
@@ -768,7 +846,7 @@ export function createSeaHandler(
             },
             {
               status: 200,
-              headers: activeIsrConfig ? {} : { 'cache-control': 'no-store' },
+              headers: dataHeaders,
             }
           );
         }
@@ -902,17 +980,37 @@ export function createSeaHandler(
 
         let ssrEnabled = true;
         let csrEnabled = true;
+        let streamingEnabled = options.streaming !== false;
+        let effectiveTimeoutMs = options.streamTimeoutMs;
+        let effectiveTimeoutBehavior = options.streamTimeoutBehavior;
+        let effectiveHydrationMode: 'full' | 'selective' = options.hydration ?? 'full';
+
+        const applyModuleRenderConfig = (mod?: ServerRouteModule): void => {
+          if (!mod) return;
+          if (mod.ssr !== undefined) ssrEnabled = mod.ssr;
+          if (mod.csr !== undefined) csrEnabled = mod.csr;
+          if (mod.stream === false) streamingEnabled = false;
+          else if (mod.stream === true) streamingEnabled = true;
+          else if (mod.stream && typeof mod.stream === 'object') {
+            if (mod.stream.enabled !== undefined) streamingEnabled = mod.stream.enabled;
+            if (mod.stream.timeoutMs !== undefined) effectiveTimeoutMs = mod.stream.timeoutMs;
+            if (mod.stream.timeoutBehavior !== undefined) {
+              effectiveTimeoutBehavior = mod.stream.timeoutBehavior;
+            }
+            if (mod.stream.hydration !== undefined) {
+              effectiveHydrationMode = mod.stream.hydration;
+            }
+          }
+          if (mod.hydration !== undefined) {
+            effectiveHydrationMode = mod.hydration;
+          }
+        };
+
         if (loaderOutcome) {
           for (const lm of loaderOutcome.layoutModules) {
-            if (lm.ssr !== undefined) ssrEnabled = lm.ssr;
-            if (lm.csr !== undefined) csrEnabled = lm.csr;
+            applyModuleRenderConfig(lm);
           }
-          if (loaderOutcome.pageModule?.ssr !== undefined) {
-            ssrEnabled = loaderOutcome.pageModule.ssr;
-          }
-          if (loaderOutcome.pageModule?.csr !== undefined) {
-            csrEnabled = loaderOutcome.pageModule.csr;
-          }
+          applyModuleRenderConfig(loaderOutcome.pageModule);
         }
 
         // Check `.sea` page module SSR fallback or client/universal loader merge + forward depends() & parent()
@@ -993,6 +1091,113 @@ export function createSeaHandler(
             ? resolvedRoute.matched.meta.title
             : (options.title ?? 'Sea App');
 
+        const mdAlternateHref =
+          negConfig.enabled && negConfig.markdownEnabled && negConfig.alternateLink
+            ? routePathToMdUrl(targetPathForMatch, base)
+            : null;
+        const alternateHeadTag = mdAlternateHref
+          ? `<link rel="alternate" type="text/markdown" href="${escapeAttr(mdAlternateHref)}" />`
+          : '';
+        const islandPreloadTags: string[] = [];
+        if (csrEnabled && options.islandScripts) {
+          for (const scriptPath of Object.values(options.islandScripts)) {
+            if (
+              !resolveOpts?.preload ||
+              resolveOpts.preload({ type: 'js', path: scriptPath })
+            ) {
+              islandPreloadTags.push(
+                `<link rel="modulepreload" href="${escapeAttr(scriptPath)}" />`
+              );
+            }
+          }
+        }
+        const effectiveHeadParts = [
+          ...staticHeadParts,
+          ...islandPreloadTags,
+          ...(alternateHeadTag ? [alternateHeadTag] : []),
+        ];
+        const effectiveHeadStr = effectiveHeadParts.join('\n');
+
+        if (negotiatedFormat === 'md') {
+          let renderedHtml = '';
+          try {
+            const pageMarkdownExport = loaderOutcome?.pageModule?.markdown;
+            if (typeof pageMarkdownExport !== 'string') {
+              if (ssrEnabled) {
+                renderedHtml = resolvedRoute.renderToDocument({
+                  title: metaTitle,
+                  lang: options.lang,
+                  head: effectiveHeadStr,
+                  rootId: options.rootId,
+                  clientScript: csrEnabled ? options.clientScript : undefined,
+                });
+                if (resolveOpts?.transformPageChunk) {
+                  renderedHtml = await resolveOpts.transformPageChunk({
+                    html: renderedHtml,
+                    done: true,
+                  });
+                }
+              }
+            }
+          } finally {
+            resolvedRoute.dispose();
+          }
+
+          let mdBody: string;
+          const pageMarkdownExport = loaderOutcome?.pageModule?.markdown;
+          if (typeof pageMarkdownExport === 'string') {
+            mdBody = pageMarkdownExport;
+          } else if (typeof pageMarkdownExport === 'function') {
+            mdBody = await pageMarkdownExport({
+              event: resolvedEvent,
+              params: resolvedEvent.params,
+              url: resolvedEvent.url,
+              routePath: targetPathForMatch,
+              title: metaTitle,
+              data: serverData,
+              html: renderedHtml,
+            });
+          } else if (negConfig.markdown.transform) {
+            mdBody = await negConfig.markdown.transform({
+              html: renderedHtml,
+              routePath: targetPathForMatch,
+              title: metaTitle,
+              data: serverData,
+              params: resolvedEvent.params,
+              url: resolvedEvent.url,
+            });
+          } else {
+            mdBody = htmlToMarkdown(renderedHtml, {
+              ...negConfig.markdown,
+              url: targetPathForMatch,
+              title: metaTitle,
+            });
+          }
+
+          const mdHeaders = new Headers({
+            'content-type': 'text/markdown; charset=utf-8',
+          });
+          if (negConfig.acceptHeader) {
+            mdHeaders.set('vary', 'accept');
+          }
+          return new Response(reqMethod === 'HEAD' ? null : mdBody, {
+            status: finalStatus,
+            headers: mdHeaders,
+          });
+        }
+
+        const htmlHeaders: Record<string, string> = {
+          'content-type': 'text/html; charset=utf-8',
+        };
+        if (negConfig.enabled && negConfig.markdownEnabled) {
+          if (negConfig.acceptHeader) {
+            htmlHeaders.vary = 'accept';
+          }
+          if (mdAlternateHref) {
+            htmlHeaders.link = `<${mdAlternateHref}>; rel="alternate"; type="text/markdown"`;
+          }
+        }
+
         if (!ssrEnabled) {
           const hydrationScript = resolvedRoute.getHydrationScript();
           resolvedRoute.dispose();
@@ -1007,7 +1212,7 @@ export function createSeaHandler(
             '<meta charset="UTF-8" />',
             '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
             `<title>${metaTitle}</title>`,
-            ...staticHeadParts,
+            ...effectiveHeadParts,
             hydrationScript,
             '</head>',
             '<body>',
@@ -1021,25 +1226,53 @@ export function createSeaHandler(
             spaHtml = await resolveOpts.transformPageChunk({ html: spaHtml, done: true });
           }
 
-          return new Response(spaHtml, {
+          return new Response(reqMethod === 'HEAD' ? null : spaHtml, {
             status: finalStatus,
-            headers: { 'content-type': 'text/html; charset=utf-8' },
+            headers: htmlHeaders,
+          });
+        }
+
+        if (reqMethod === 'HEAD') {
+          resolvedRoute.dispose();
+          return new Response(null, {
+            status: finalStatus,
+            headers: htmlHeaders,
           });
         }
 
         const stream = renderRouteDocumentToReadableStream(resolvedRoute.router, {
           title: metaTitle,
           lang: options.lang,
-          head: staticHeadStr,
+          head: effectiveHeadStr,
           rootId: options.rootId,
           clientScript: csrEnabled ? options.clientScript : undefined,
           signal: resolvedEvent.request.signal,
           nonce: options.nonce,
-          timeoutMs: options.streamTimeoutMs,
+          timeoutMs: effectiveTimeoutMs,
+          timeoutBehavior: effectiveTimeoutBehavior,
+          hydrationMode: effectiveHydrationMode,
           onShellReady: options.onShellReady,
           onAllReady: options.onAllReady,
           onTimeout: options.onTimeout,
         });
+
+        if (!streamingEnabled) {
+          try {
+            let fullHtml = await new Response(stream).text();
+            if (resolveOpts?.transformPageChunk) {
+              fullHtml = await resolveOpts.transformPageChunk({
+                html: fullHtml,
+                done: true,
+              });
+            }
+            return new Response(fullHtml, {
+              status: finalStatus,
+              headers: htmlHeaders,
+            });
+          } finally {
+            resolvedRoute.dispose();
+          }
+        }
 
         // Wrap stream to always dispose request-scoped router once stream completes/cancels
         const lifecycleStream = new ReadableStream<Uint8Array>({
@@ -1070,9 +1303,7 @@ export function createSeaHandler(
 
         return new Response(finalStream, {
           status: finalStatus,
-          headers: {
-            'content-type': 'text/html; charset=utf-8',
-          },
+          headers: htmlHeaders,
         });
       } catch (err) {
         if (isRedirect(err)) {
@@ -1110,14 +1341,101 @@ export function createSeaHandler(
       if (!headers.has('cache-control')) {
         headers.set(
           'cache-control',
-          buildIsrCacheControlHeader(cfg.expiration, cfg.staleWhileRevalidate)
+          activeCacheConfig
+            ? activeCacheConfig.headerValue
+            : buildIsrCacheControlHeader(
+                cfg.expiration,
+                cfg.staleWhileRevalidate,
+                cfg.staleIfError
+              )
         );
+      }
+      if (activeCacheConfig && activeCacheConfig.vary.length > 0) {
+        mergeVaryHeaders(headers, activeCacheConfig.vary);
+      }
+      if (cfg.varyHeaders.length > 0) {
+        mergeVaryHeaders(headers, cfg.varyHeaders);
       }
       isrCoordinator?.options.formatHeaders?.(headers, {
         status: cacheStatus,
         tags,
         expiration: cfg.expiration,
         staleWhileRevalidate: cfg.staleWhileRevalidate,
+      });
+    };
+
+    const applyRouteCachePolicy = async (res: Response): Promise<Response> => {
+      if (reqMethod !== 'GET' && reqMethod !== 'HEAD') {
+        return res;
+      }
+
+      const hdrs = new Headers(res.headers);
+      let modified = false;
+
+      if (activeCacheConfig && res.status >= 200 && res.status < 400) {
+        if (!hdrs.has('cache-control')) {
+          hdrs.set('cache-control', activeCacheConfig.headerValue);
+          modified = true;
+        }
+        if (activeCacheConfig.vary.length > 0) {
+          mergeVaryHeaders(hdrs, activeCacheConfig.vary);
+          modified = true;
+        }
+      }
+
+      const ccLower = (hdrs.get('cache-control') ?? '').toLowerCase();
+      const shouldComputeEtag =
+        !activeIsrConfig &&
+        res.status === 200 &&
+        !hdrs.has('set-cookie') &&
+        !ccLower.includes('no-store') &&
+        (activeCacheConfig?.etag === true || options.etag === true);
+
+      if (!shouldComputeEtag) {
+        return modified
+          ? new Response(reqMethod === 'HEAD' ? null : res.body, {
+              status: res.status,
+              statusText: res.statusText,
+              headers: hdrs,
+            })
+          : res;
+      }
+
+      const existingEtag = hdrs.get('etag');
+      if (existingEtag) {
+        if (matchesIfNoneMatch(request.headers.get('if-none-match'), existingEtag)) {
+          return new Response(null, { status: 304, headers: hdrs });
+        }
+        return modified
+          ? new Response(reqMethod === 'HEAD' ? null : res.body, {
+              status: res.status,
+              statusText: res.statusText,
+              headers: hdrs,
+            })
+          : res;
+      }
+
+      if (!res.body) {
+        return modified
+          ? new Response(null, {
+              status: res.status,
+              statusText: res.statusText,
+              headers: hdrs,
+            })
+          : res;
+      }
+
+      const bodyBytes = new Uint8Array(await res.arrayBuffer());
+      const computedEtag = computeWeakEtag(bodyBytes);
+      hdrs.set('etag', computedEtag);
+      if (matchesIfNoneMatch(request.headers.get('if-none-match'), computedEtag)) {
+        return new Response(null, { status: 304, headers: hdrs });
+      }
+
+      return new Response(reqMethod === 'HEAD' ? null : bodyBytes, {
+        status: res.status,
+        statusText: res.statusText,
+        headers: hdrs,
       });
     };
 
@@ -1144,11 +1462,12 @@ export function createSeaHandler(
         }
       }
 
-      return applyEventHeadersToResponse(
+      const withEventHeaders = applyEventHeadersToResponse(
         res,
         extraHeaders,
         cookieJar.getSetCookieHeaders()
       );
+      return applyRouteCachePolicy(withEventHeaders);
     };
 
     const activeStore = await resolveActiveIsrStore(event);
@@ -1158,12 +1477,26 @@ export function createSeaHandler(
         recordDependencyTag(staticTag);
       }
 
-      const variant = isDataReq ? 'data' : matchedEndpoint ? 'endpoint' : 'html';
+      const variant = isDataReq
+        ? 'data'
+        : matchedEndpoint
+          ? 'endpoint'
+          : negotiatedFormat === 'md'
+            ? 'md'
+            : 'html';
+      const varyPairs: Array<readonly [string, string]> = [];
+      for (const hName of cfg.varyHeaders) {
+        const hVal = request.headers.get(hName);
+        if (hVal !== null) {
+          varyPairs.push([hName, hVal]);
+        }
+      }
       const cacheKey = buildIsrCacheKey(
         targetPathForMatch,
         rawUrl.searchParams,
         variant,
-        cfg.allowQuery
+        cfg.allowQuery,
+        varyPairs
       );
 
       const isInternalReval = internalRevalidateRequests.has(request);
@@ -1195,6 +1528,10 @@ export function createSeaHandler(
                 if (request.headers.get('x-sea-data') === '1') {
                   safeHeaders.set('x-sea-data', '1');
                 }
+                for (const hName of cfg.varyHeaders) {
+                  const hVal = request.headers.get(hName);
+                  if (hVal !== null) safeHeaders.set(hName, hVal);
+                }
                 const bgReq = new Request(rawUrl.toString(), {
                   method: 'GET',
                   headers: safeHeaders,
@@ -1206,6 +1543,24 @@ export function createSeaHandler(
               },
               waitUntil
             );
+          }
+
+          const isrEtagEnabled =
+            options.etag !== false && activeCacheConfig?.etag !== false;
+          if (isrEtagEnabled && lookup.entry.status === 200) {
+            const entryEtag =
+              lookup.entry.etag ??
+              outHeaders.get('etag') ??
+              computeWeakEtag(lookup.entry.body);
+            if (!outHeaders.has('etag')) {
+              outHeaders.set('etag', entryEtag);
+            }
+            if (matchesIfNoneMatch(request.headers.get('if-none-match'), entryEtag)) {
+              return new Response(null, {
+                status: 304,
+                headers: outHeaders,
+              });
+            }
           }
 
           return new Response(reqMethod === 'HEAD' ? null : lookup.entry.body, {
@@ -1243,7 +1598,10 @@ export function createSeaHandler(
           serializedHeaders.push([k, v]);
         });
 
-        const persistBody = async (bodyText: string): Promise<void> => {
+        const persistBody = async (
+          bodyText: string,
+          precomputedEtag?: string
+        ): Promise<string> => {
           const tagVersions: Record<string, number> = {};
           await Promise.all(
             allTags.map(async (t) => {
@@ -1258,6 +1616,8 @@ export function createSeaHandler(
             cfg.expiration === false
               ? null
               : createdAt + Math.max(0, cfg.expiration) * 1000;
+          const computedEtag =
+            precomputedEtag ?? outHeaders.get('etag') ?? computeWeakEtag(bodyText);
           const entry: IsrCacheEntry = {
             key: cacheKey,
             body: bodyText,
@@ -1271,13 +1631,48 @@ export function createSeaHandler(
               staleAt !== null && cfg.staleWhileRevalidate !== undefined
                 ? staleAt + cfg.staleWhileRevalidate * 1000
                 : null,
+            etag: computedEtag,
           };
           await activeStore.set(entry);
+          return computedEtag;
         };
 
         if (!freshResponse.body) {
           await persistBody('');
           return new Response(null, {
+            status: freshResponse.status,
+            statusText: freshResponse.statusText,
+            headers: outHeaders,
+          });
+        }
+
+        const isrEtagEnabled =
+          options.etag !== false && activeCacheConfig?.etag !== false;
+        if (isRouteBuffered) {
+          const bodyText = await new Response(freshResponse.body).text();
+          const computedEtag = isrEtagEnabled
+            ? (outHeaders.get('etag') ?? computeWeakEtag(bodyText))
+            : undefined;
+          if (computedEtag && !outHeaders.has('etag')) {
+            outHeaders.set('etag', computedEtag);
+            const hasEtagInSerialized = serializedHeaders.some(
+              ([hk]) => hk.toLowerCase() === 'etag'
+            );
+            if (!hasEtagInSerialized) {
+              serializedHeaders.push(['etag', computedEtag]);
+            }
+          }
+          await persistBody(bodyText, computedEtag);
+          if (
+            computedEtag &&
+            matchesIfNoneMatch(request.headers.get('if-none-match'), computedEtag)
+          ) {
+            return new Response(null, {
+              status: 304,
+              headers: outHeaders,
+            });
+          }
+          return new Response(bodyText, {
             status: freshResponse.status,
             statusText: freshResponse.statusText,
             headers: outHeaders,

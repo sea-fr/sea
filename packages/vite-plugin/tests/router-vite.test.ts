@@ -75,7 +75,10 @@ describe('Phase 5: Vite Plugin File-Based Routing, Lazy Chunks, Typegen & HMR', 
     const dtsContent = fs.readFileSync(dtsPath, 'utf8');
     expect(dtsContent).toContain('"/users/:id"');
     expect(dtsContent).toContain('id: string;');
-    expect(dtsContent).toContain("declare module 'virtual:sea-router'");
+
+    const virtualDtsPath = path.join(root, '.sea', 'types', 'virtual.d.ts');
+    expect(fs.existsSync(virtualDtsPath)).toBe(true);
+    expect(fs.readFileSync(virtualDtsPath, 'utf8')).toContain("declare module 'virtual:sea-router'");
   });
 
   it('respects router: false and supports standalone seaRouter() plugin with custom dts', async () => {

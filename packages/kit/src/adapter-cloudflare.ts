@@ -6,6 +6,7 @@ import {
   prebundleEdgeEntry,
 } from './edge-bundler';
 import type { IsrInvalidationMode } from '@sea/server/kit';
+import { serializeContentNegotiationConfig } from './markdown';
 import type { SeaAdapter, SeaBuilder } from './types';
 
 export interface CloudflareIsrAdapterOptions {
@@ -98,10 +99,15 @@ export function adapterCloudflare(options: CloudflareAdapterOptions = {}): SeaAd
           ? `./${mwImportSpecifier}`
           : mwImportSpecifier;
 
+      const serializedNeg = serializeContentNegotiationConfig(builder.config.contentNegotiation);
+
       const handlerOptionsLines: string[] = [
         `  runtime: 'cloudflare',`,
         `  csrfCheckOrigin: ${JSON.stringify(builder.config.csrf.checkOrigin)},`,
       ];
+      if (serializedNeg) {
+        handlerOptionsLines.push(`  contentNegotiation: ${JSON.stringify(serializedNeg)},`);
+      }
       if (clientScript) {
         handlerOptionsLines.push(`  clientScript: ${JSON.stringify(clientScript)},`);
       }

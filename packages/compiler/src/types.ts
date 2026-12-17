@@ -37,6 +37,8 @@ export interface SeaCompilerPlugin {
   ): { code?: string; css?: string | null } | void;
 }
 
+export type WhitespaceMode = 'preserve' | 'collapse';
+
 export interface CompileOptions {
   filename?: string;
   target?: 'dom' | 'ssr';
@@ -44,6 +46,7 @@ export interface CompileOptions {
   minifyCss?: boolean;
   sourceMaps?: boolean;
   cssMode?: 'inject' | 'external';
+  whitespace?: WhitespaceMode;
   plugins?: SeaCompilerPlugin[];
 }
 
@@ -246,7 +249,13 @@ export interface AnimateDirectiveNode {
   span: SourceSpan;
 }
 
-export type ClientHydrationStrategy = 'load' | 'idle' | 'visible' | 'media' | 'only';
+export type ClientHydrationStrategy =
+  | 'load'
+  | 'idle'
+  | 'visible'
+  | 'media'
+  | 'interaction'
+  | 'only';
 
 export interface ClientDirectiveNode {
   kind: 'client';
@@ -323,6 +332,7 @@ export interface ElementNode {
   props: ElementPropNode[];
   children: TemplateChild[];
   catchBranch?: BoundaryCatchBranch | null;
+  selfClosing?: boolean;
   isStaticSubtree: boolean;
   span: SourceSpan;
 }

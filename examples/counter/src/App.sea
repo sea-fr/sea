@@ -24,7 +24,9 @@
   <main class="counter-card">
     <h1>Sea Reactive Counter</h1>
     <p class="metrics">
-      Count: <strong>{count}</strong> &middot; Doubled: <strong>{doubled}</strong>
+      Count: <strong>{count}</strong> &middot; Doubled: <strong>
+        {doubled}
+      </strong>
     </p>
     <div class="actions">
       <button type="button" on:click={increment}>Increment</button>

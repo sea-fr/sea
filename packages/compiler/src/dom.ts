@@ -17,6 +17,7 @@ export {
 
 export type {
   CompileOptions,
+  WhitespaceMode,
   CompileResult,
   RawSourceMap,
   ParsedSfc,

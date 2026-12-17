@@ -1,0 +1,57 @@
+{
+  "name": "@sea/motion",
+  "version": "1.0.0-rc.1",
+  "description": "Spring physics animations, tween stores, and FLIP layout transitions for the Sea framework.",
+  "license": "MIT",
+  "author": "Sea Framework Authors",
+  "homepage": "https://github.com/sea-fr/sea/tree/main/packages/motion#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sea-fr/sea.git",
+    "directory": "packages/motion"
+  },
+  "bugs": {
+    "url": "https://github.com/sea-fr/sea/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "keywords": [
+    "sea",
+    "motion",
+    "spring",
+    "animation",
+    "tween",
+    "flip"
+  ],
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "seaPlatform": "neutral",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@sea/reactivity": "1.0.0-rc.1",
+    "@sea/dom": "1.0.0-rc.1",
+    "@sea/shared": "1.0.0-rc.1"
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

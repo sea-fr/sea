@@ -10,10 +10,16 @@ export {
   createSsrRequestState,
   getActiveRequestState,
   runInRequestContext,
+  runInRestoredStreamingContext,
+  enqueueStreamingScript,
+  recordSsrIsland,
   withComponentContextScope,
   pushStyle,
+  type DeferredSettlementResult,
   type PendingDeferredChunk,
+  type SsrBoundaryScope,
   type SsrRequestState,
+  type TrackedSsrIsland,
 } from './context';
 
 export {
@@ -31,6 +37,7 @@ export {
 } from './primitives';
 
 export {
+  StreamTimeoutError,
   renderToString,
   renderToDocument,
   renderToReadableStream,
@@ -61,5 +68,6 @@ export {
   type SsrRenderResult,
   type RenderDocumentOptions,
   type RenderStreamOptions,
+  type StreamTimeoutBehavior,
 } from './render';
 

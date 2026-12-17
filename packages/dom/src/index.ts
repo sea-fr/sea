@@ -46,6 +46,14 @@ export {
   type ActionFn,
 } from './attrs';
 
+export {
+  focusTrap,
+  clickOutside,
+  inert,
+  type FocusTrapOptions,
+  type ClickOutsideCallback,
+} from './actions';
+
 export { ifBlock, eachBlock, awaitBlock, type AwaitBlockCallbacks } from './control';
 
 export {
@@ -104,4 +112,11 @@ export {
   type PictureProps,
   type PictureSource,
 } from './image';
+
+export {
+  isDevMode,
+  withDevComponent,
+  recordDevTemplate,
+  type SeaDevMeta,
+} from './dev';
 

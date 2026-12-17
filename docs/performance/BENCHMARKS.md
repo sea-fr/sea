@@ -7,7 +7,7 @@
 
 ## 1. Environment & Hardware Baseline
 
-- **Node.js:** `v22.23.5`
+- **Node.js:** `v22.24.0`
 - **V8 Engine:** `12.4.254.21-node.57`
 - **OS / Architecture:** `linux` (`x64`)
 - **Container Hardware:** 2 vCPU cores, 4,096 MB RAM
@@ -57,12 +57,12 @@ Sea avoids Virtual DOM diffing. Single File Components compile into static HTML 
 
 ### 2.3 Server-Side Rendering (SSR) Throughput
 
-Sea's SSR engine (`@sea/server`) generates HTML via pure string interpolation with request-isolated contexts and marker comments (`<!--[-->` / `<!--]-->`) for client hydration.
+Sea's SSR engine (`@sea/server` + `@sea/shared`) generates HTML via pure string interpolation with request-isolated contexts, shared `SsrCell` loop wrappers, fast-path HTML/attribute escaping, and marker comments (`<!--[-->` / `<!--]-->`) for client hydration.
 
 | Benchmark | Scale | Mean (ms) | Median (ms) | Throughput | Memory Stability |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Simple Component** | 10,000 renders | 8.58 | 8.41 | **1,165,400 renders/sec** | 0.00 MB heap delta |
-| **Complex Catalog Tree (100 items)** | 1,000 renders | 447.09 | 448.33 | **2,236 renders/sec** | Clean per-request isolation |
+| **Simple Component** | 10,000 renders | 8.88 | 8.20 | **1,126,300 renders/sec** | 0.01 MB heap delta |
+| **Complex Catalog Tree (100 items)** | 1,000 renders | 108.91 | 108.65 | **9,182 renders/sec** (~4.1x faster vs pre-opt 447.09 ms) | Clean per-request isolation |
 
 ---
 
@@ -109,7 +109,20 @@ Every package in the Sea monorepo is built as a strict ES module with type decla
 | **Catch-All & 404 Fallback Match** | 10,000 lookups | 26.01 | 25.12 | 24.11 | 30.62 | **384,500 matches/sec** | 0.00 |
 | **Normalize Nested Manifest (100 routes)** | 100 manifests | 40.85 | 39.11 | 37.86 | 49.09 | **2,400 manifests/sec** | 28.43 |
 | **Reactive Navigation Transitions** | 1,000 transitions | 22.74 | 18.43 | 12.13 | 41.98 | **44,000 navs/sec** | 0.00 |
-| **SSR `resolveRouteRequest` + Render** | 250 isolated reqs | 20.02 | 15.59 | 10.51 | 38.39 | **12,500 reqs/sec** | 13.39 |
+| **SSR `resolveRouteRequest` + Render** | 250 isolated reqs | 22.73 | 22.14 | 20.77 | 25.86 | **11,000 reqs/sec** | 14.93 |
+
+---
+
+### 2.7 Real HTTP Server Load & Latency (`benchmarks/src/http-benchmarks.ts`)
+
+End-to-end HTTP Keep-Alive load benchmark over Node.js `http.Server` measuring real socket round-trips, header serialization, full document rendering, and Web Streams chunked responses (`npx tsx benchmarks/runner.ts http`):
+
+| Endpoint | Workload | p50 (ms) | p95 (ms) | p99 (ms) | Throughput | Heap Δ (MB) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **`/api/ping`** | JSON API Baseline | 8.49 | 13.56 | 17.30 | **2,842 req/sec** | 10.42 |
+| **`/ssr/simple`** | Full Document SSR | 6.77 | 11.94 | 39.64 | **3,294 req/sec** | 0.03 |
+| **`/ssr/complex`** | 100-Item Catalog Document | 10.76 | 15.82 | 23.15 | **1,721 req/sec** | 0.00 |
+| **`/ssr/stream`** | Streaming Chunked SSR (`ReadableStream`) | 6.59 | 12.05 | 22.67 | **2,733 req/sec** | 2.79 |
 
 ---
 
@@ -127,3 +140,5 @@ Every package in the Sea monorepo is built as a strict ES module with type decla
    `SeaCompilerPlugin` hooks run only when explicitly configured, adding zero runtime bytes and zero compiler overhead for standard projects.
 6. **Separation of Interop Concerns:**
    `@sea/interop` resides in an independent package, ensuring that applications not using Web Components or external framework adapters do not pay a single byte of bundle size penalty.
+7. **Zero-Allocation SSR Fast-Paths (`SsrCell` & Character-Scan Skip):**
+   `ssrEach()` reuses a minimal prototype-backed `SsrCell` instead of allocating per-item closure wrappers, `collectSsrClass()` avoids `Set`/regex splits for single tokens, and `escapeHtml()`/`escapeAttr()` short-circuit immediately when strings contain no escapable HTML characters.

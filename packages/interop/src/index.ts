@@ -1,6 +1,8 @@
 export {
   defineSeaElement,
+  adaptCustomElement,
   type DefineSeaElementOptions,
+  type AdaptCustomElementOptions,
   type SeaCustomElementClass,
 } from './web-component';
 
@@ -13,3 +15,8 @@ export {
   type ReactDomClientLike,
   type ReactRootLike,
 } from './adapters';
+
+export {
+  createActionAdapter,
+  type ActionAdapterHooks,
+} from './vanilla';

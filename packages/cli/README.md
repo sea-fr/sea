@@ -32,7 +32,7 @@ npx @sea-fr/cli create my-app
 | `sea format [root]` | Format `.sea` components via `prettier-plugin-sea` (`--check`) |
 | `sea lint [root]` | Combined `.sea` diagnostics + Prettier check (`--fix`, `--tsc`) |
 
-See [templates/README.md](https://github.com/sea-fr/sea/blob/main/templates/README.md) for all 6 built-in SPA and Fullstack starter templates.
+See [templates/README.md](https://github.com/sea-fr/sea/blob/main/templates/README.md) for all built-in SPA and Fullstack starter templates (including `fullstack-production` with SeaKit Auth, Forms, i18n, and SQLite).
 
 ## Repository
 

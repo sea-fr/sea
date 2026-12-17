@@ -5,6 +5,7 @@ import {
   validateCompilerPlugins,
   type CompileResult,
   type SeaCompilerPlugin,
+  type WhitespaceMode,
 } from '@sea/compiler';
 import { formatDiagnostic } from '@sea/shared';
 import MagicString from 'magic-string';
@@ -97,6 +98,8 @@ export interface SeaPluginOptions {
   env?: EnvModuleOptions;
   /** Enable/disable fullstack dev SSR + API/actions middleware (`'auto'`, `true`, `false`). */
   fullstack?: boolean | 'auto';
+  /** Template whitespace handling (`'preserve'` or `'collapse'`). */
+  whitespace?: WhitespaceMode;
   /** Enforce client-only security barrier against `.server.*` and private env imports. Defaults to `true`. */
   enforceServerBoundary?: boolean;
 }
@@ -126,6 +129,10 @@ const SEA_DEDUPE_PACKAGES = [
   '@sea/devtools/ui',
   '@sea/devtools/hook',
   '@sea/compiler/dom',
+  '@sea/motion',
+  '@sea/forms',
+  '@sea/i18n',
+  '@sea/kit/auth',
   '@sea-fr/reactivity',
   '@sea-fr/dom',
   '@sea-fr/dom/transitions',
@@ -138,10 +145,14 @@ const SEA_DEDUPE_PACKAGES = [
   '@sea-fr/router',
   '@sea-fr/router/seo',
   '@sea-fr/kit',
+  '@sea-fr/kit/auth',
   '@sea-fr/devtools',
   '@sea-fr/devtools/ui',
   '@sea-fr/devtools/hook',
   '@sea-fr/compiler/dom',
+  '@sea-fr/motion',
+  '@sea-fr/forms',
+  '@sea-fr/i18n',
 ];
 
 function stripQuery(id: string): string {
@@ -197,6 +208,11 @@ function wrapHmrComponent(
 
   const implName = `__seaImpl_${componentName}`;
   ms.overwrite(idx, idx + declPrefix.length, `function ${implName}(`);
+  const sourceAssign = `${componentName}.__seaSource = `;
+  const sourceAssignIdx = sourceCode.indexOf(sourceAssign, idx);
+  if (sourceAssignIdx !== -1) {
+    ms.overwrite(sourceAssignIdx, sourceAssignIdx + sourceAssign.length, `${implName}.__seaSource = `);
+  }
   ms.prepend(
     `import { signal as __seaHmrSignal } from '@sea/reactivity';\n` +
       `import { dynamicComponent as __seaHmrDyn, withHmrState as __seaWithHmrState } from '@sea/dom';\n`
@@ -217,13 +233,18 @@ function wrapHmrComponent(
       `    __anchor,\n` +
       `    () => {\n` +
       `      const comp = __seaHotSignal.get();\n` +
-      `      return comp ? (props, slots) => __seaWithHmrState(__hmrStore, () => comp(props, slots)) : null;\n` +
+      `      if (!comp) return null;\n` +
+      `      const wrapped = (props, slots) => __seaWithHmrState(__hmrStore, () => comp(props, slots));\n` +
+      `      try { Object.defineProperty(wrapped, 'name', { value: comp.name || ${JSON.stringify(componentName)} }); } catch {}\n` +
+      `      if (comp.__seaSource) wrapped.__seaSource = comp.__seaSource;\n` +
+      `      return wrapped;\n` +
       `    },\n` +
       `    $$props,\n` +
       `    $$slots\n` +
       `  );\n` +
       `  return __frag;\n` +
-      `}\n`
+      `}\n` +
+      `if (${implName}.__seaSource) ${componentName}.__seaSource = ${implName}.__seaSource;\n`
   );
   return true;
 }
@@ -571,6 +592,7 @@ export function sea(options: SeaPluginOptions = {}): Plugin {
       minifyCss: options.minifyCss ?? !isDev,
       sourceMaps: true,
       cssMode: target === 'ssr' ? 'inject' : 'external',
+      whitespace: options.whitespace,
       plugins: options.plugins,
     });
     options.onCompile?.(result, filename);

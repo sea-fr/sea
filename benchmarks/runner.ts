@@ -3,6 +3,7 @@ import { GlobalWindow } from 'happy-dom';
 import { runBundleSizeBenchmarks } from './src/bundle-size-benchmarks.ts';
 import { runCompilerBenchmarks } from './src/compiler-benchmarks.ts';
 import { formatMarkdownTable, getSystemInfo } from './src/harness.ts';
+import { runHttpBenchmarks } from './src/http-benchmarks.ts';
 import { runReactivityBenchmarks } from './src/reactivity-benchmarks.ts';
 import { runRouterBenchmarks } from './src/router-benchmarks.ts';
 import { runSsrBenchmarks } from './src/ssr-benchmarks.ts';
@@ -94,6 +95,23 @@ if (!filter || filter.includes('bundle') || filter.includes('size') || filter ==
   console.log(
     `  ⭐ ${helloWorldApp.name.padEnd(20)} : raw ${hRaw.padStart(6)} KB | min ${hMin.padStart(6)} KB | gzip ${hGzip.padStart(5)} KB | brotli ${hBrotli.padStart(5)} KB`
   );
+  console.log('');
+}
+
+// 7. HTTP Load Benchmarks
+if (!filter || filter.includes('http') || filter === 'all') {
+  console.log('🌐 Running Real HTTP Server Load Benchmarks...');
+  const httpMetrics = await runHttpBenchmarks();
+  allMetrics.push(...httpMetrics);
+
+  console.log('\n--- HTTP LATENCY PERCENTILES ---');
+  for (const m of httpMetrics) {
+    if (m.details) {
+      console.log(
+        `  • ${m.name.padEnd(48)} : p50 ${String(m.details.p50).padStart(6)} ms | p95 ${String(m.details.p95).padStart(6)} ms | p99 ${String(m.details.p99).padStart(6)} ms | ${m.opsPerSec.toFixed(0)} req/s`
+      );
+    }
+  }
   console.log('');
 }
 

@@ -149,4 +149,53 @@ describe('View Transitions API integration in @sea/router', () => {
       delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
     }
   });
+
+  it('suppresses Snapshot capture failed rejections on ViewTransition ready/finished promises', async () => {
+    const startViewTransitionMock = vi.fn((cb: () => void) => {
+      cb();
+      return {
+        ready: Promise.reject(
+          new DOMException(
+            'Transition was aborted because of invalid state. Snapshot capture failed',
+            'InvalidStateError'
+          )
+        ),
+        updateCallbackDone: Promise.reject(new Error('aborted')),
+        finished: Promise.reject(
+          new DOMException(
+            'Transition was aborted because of invalid state. Snapshot capture failed',
+            'InvalidStateError'
+          )
+        ),
+      };
+    });
+
+    (window.document as unknown as { startViewTransition?: unknown }).startViewTransition =
+      startViewTransitionMock;
+
+    try {
+      const routes: RouteDefinition[] = [
+        { path: '/', component: () => document.createElement('div') },
+        { path: '/docs', component: () => document.createElement('div') },
+      ];
+
+      const router = createRouter({
+        routes,
+        history: createMemoryHistory('/'),
+        interceptLinks: false,
+        window,
+        viewTransition: true,
+      });
+
+      const ok = await router.navigate('/docs');
+      await Promise.resolve();
+      expect(ok).toBe(true);
+      expect(router.currentRoute().location.pathname).toBe('/docs');
+      expect((window as unknown as { __seaIsTransitioning?: boolean }).__seaIsTransitioning).toBe(false);
+      router.dispose();
+    } finally {
+      delete (window.document as unknown as { startViewTransition?: unknown })
+        .startViewTransition;
+    }
+  });
 });

@@ -1,6 +1,6 @@
 {
   "name": "@sea/icons",
-  "version": "0.1.2",
+  "version": "1.0.0-rc.1",
   "description": "Lightweight reactive SVG icon primitives and official Lucide adapter for Sea Framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -51,9 +51,9 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/dom": "0.1.2",
-    "@sea/reactivity": "0.1.2",
-    "@sea/shared": "0.1.2"
+    "@sea/dom": "1.0.0-rc.1",
+    "@sea/reactivity": "1.0.0-rc.1",
+    "@sea/shared": "1.0.0-rc.1"
   },
   "peerDependencies": {
     "lucide": ">=0.400.0"

@@ -28,6 +28,7 @@ export interface CodegenInput {
   template: TemplateAst | null;
   eachLocals: WeakMap<ExpressionInfo, Set<string>>;
   sourceMaps: boolean;
+  dev?: boolean;
 }
 
 export type CodegenFn = (input: CodegenInput) => { code: string; map: RawSourceMap | null };
@@ -148,6 +149,13 @@ export function compileWithGenerator(
   }
 
   // Stage 5 & 6: Semantic Expression Rewriting & Optimization
+  const tplWhitespaceAttr = preprocessedTemplate?.attrs.whitespace;
+  const templateWhitespace =
+    tplWhitespaceAttr === 'collapse' || tplWhitespaceAttr === 'preserve'
+      ? tplWhitespaceAttr
+      : undefined;
+  const effectiveWhitespace = templateWhitespace ?? options.whitespace;
+
   const optimized = rawTemplate
     ? optimizeAndAnalyzeTemplate(
         rawTemplate,
@@ -157,7 +165,8 @@ export function compileWithGenerator(
         filename,
         diagnostics,
         script.reactiveCallables,
-        script.importedNames
+        script.importedNames,
+        effectiveWhitespace
       )
     : null;
 
@@ -175,6 +184,7 @@ export function compileWithGenerator(
     template: optimized?.ast ?? null,
     eachLocals: optimized?.eachLocals ?? new WeakMap(),
     sourceMaps: options.sourceMaps ?? true,
+    dev,
   });
 
   let result: CompileResult = {

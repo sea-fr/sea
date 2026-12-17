@@ -291,6 +291,31 @@ function resolveLocale(
   return 'en';
 }
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatEventValue(val: unknown): string {
+  if (val === undefined) return 'undefined';
+  if (typeof val === 'string') {
+    const compact = val.length > 60 ? `${val.slice(0, 57)}...` : val;
+    return escapeHtml(JSON.stringify(compact));
+  }
+  try {
+    const json = JSON.stringify(val);
+    if (!json) return escapeHtml(String(val));
+    const compact = json.length > 60 ? `${json.slice(0, 57)}...` : json;
+    return escapeHtml(compact);
+  } catch {
+    return escapeHtml(String(val));
+  }
+}
+
 const SEA_BRAND_LOGO = (size = 20): string =>
   `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" aria-hidden="true" data-devtools-logo="true"><rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#071426" stroke="#22D3EE" stroke-opacity="0.45" stroke-width="1.25"/><path d="M6.5 14.5C9.2 10.1 13.8 8.4 18.6 9.8C21.6 10.7 23.8 11.4 25.8 10.4C24.2 14.6 20.1 16.5 15.2 15.1C12.2 14.2 9.4 14.3 6.5 14.5Z" fill="#38BDF8"/><path d="M6.2 21.4C8.4 17.6 12.6 16.2 17.2 17.6C20.5 18.6 23.1 18.2 25.5 16.8C23.8 21.4 19.4 23.6 14.2 22.1C11.1 21.2 8.7 21.2 6.2 21.4Z" fill="#06B6D4"/><circle cx="24.2" cy="8.2" r="1.5" fill="#A5F3FC"/></svg>`;
 
@@ -384,6 +409,51 @@ export function mountDevTools(
   let isPaused = false;
   let stateSnapshot: Record<number, unknown> | null = null;
 
+  let isDestroyed = false;
+  let isRendering = false;
+  let pendingRafId: number | null = null;
+  let pendingTimerId: ReturnType<typeof setTimeout> | null = null;
+  let lastAutoRenderTime = 0;
+  const AUTO_RENDER_INTERVAL_MS = 120;
+
+  const cancelScheduledRender = (): void => {
+    if (pendingRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(pendingRafId);
+    }
+    pendingRafId = null;
+    if (pendingTimerId !== null) {
+      clearTimeout(pendingTimerId);
+      pendingTimerId = null;
+    }
+  };
+
+  const scheduleRender = (): void => {
+    if (isDestroyed || isPaused || !isOpen || isRendering) return;
+    if (pendingRafId !== null || pendingTimerId !== null) return;
+
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const elapsed = now - lastAutoRenderTime;
+
+    const flush = (): void => {
+      pendingRafId = null;
+      pendingTimerId = null;
+      if (isDestroyed || isPaused || !isOpen) return;
+      lastAutoRenderTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      renderUi();
+    };
+
+    if (elapsed >= AUTO_RENDER_INTERVAL_MS) {
+      if (typeof requestAnimationFrame !== 'undefined') {
+        pendingRafId = requestAnimationFrame(flush);
+      } else {
+        pendingTimerId = setTimeout(flush, 16);
+      }
+    } else {
+      const delay = Math.max(16, Math.ceil(AUTO_RENDER_INTERVAL_MS - elapsed));
+      pendingTimerId = setTimeout(flush, delay);
+    }
+  };
+
   const positionSide = options.position === 'bottom-left' ? 'left' : 'right';
 
   const wrapper = doc.createElement('div');
@@ -399,7 +469,7 @@ export function mountDevTools(
     locale: activeLocale,
     onUpdate: () => {
       if (activeTab === 'mutations' && isOpen && !isMinimized) {
-        renderUi();
+        scheduleRender();
       }
     },
   });
@@ -938,6 +1008,7 @@ export function mountDevTools(
         border-bottom: 1px solid #1e293b;
         overflow-x: auto;
         scrollbar-width: none;
+        cursor: default;
       }
       .sea-dt-toolbar::-webkit-scrollbar {
         display: none;
@@ -951,10 +1022,14 @@ export function mountDevTools(
         padding: 0 0.5rem;
         font-size: 0.72rem;
         outline: none;
-        transition: border-color 0.12s ease;
+        cursor: text;
+        box-sizing: border-box;
       }
       .sea-dt-input:focus {
         border-color: #38bdf8;
+      }
+      .sea-dt-search-input {
+        cursor: text;
       }
       .sea-dt-node-card {
         cursor: pointer;
@@ -990,343 +1065,70 @@ export function mountDevTools(
 
   injectStyles();
 
-  const renderUi = (): void => {
-    // Preserve search input focus and cursor position across re-renders
-    const prevActive = doc.activeElement as HTMLInputElement | null;
-    const wasSearchFocused =
-      prevActive != null && prevActive.classList.contains('sea-dt-search-input');
-    const selectionStart = wasSearchFocused ? prevActive.selectionStart : null;
-    const selectionEnd = wasSearchFocused ? prevActive.selectionEnd : null;
+  let renderedViewMode: 'closed' | 'open' | null = null;
+  let renderedLocale: DevToolsLocale | null = null;
+  let renderedMinimized: boolean | null = null;
+  let renderedActiveTab:
+    | 'graph'
+    | 'mutations'
+    | 'state'
+    | 'timeline'
+    | 'diagnostics'
+    | null = null;
 
-    wrapper.innerHTML = '';
-
-    const snapshot = controller.getSnapshot();
-    const msg = MESSAGES[activeLocale];
-
-    if (!isOpen) {
-      const btn = doc.createElement('button');
-      btn.type = 'button';
-      btn.className = isFloating
-        ? 'sea-dt-floating-btn'
-        : 'sea-dt-floating-btn sea-dt-embedded-launcher';
-      btn.setAttribute('aria-label', msg.openAria);
-      btn.title = msg.openTitle;
-      btn.innerHTML = `
-        <span style="display:inline-flex">${SEA_BRAND_LOGO(24)}</span>
-        <span class="sea-dt-badge">${snapshot.stats.totalNodes}</span>
-      `;
-      btn.onclick = () => {
-        isOpen = true;
-        isMinimized = false;
-        renderUi();
-      };
-
-      if (isFloating) {
-        wrapper.appendChild(btn);
-      } else {
-        const hiddenBar = doc.createElement('div');
-        hiddenBar.className = 'sea-dt-embedded-hidden-state';
-        const info = doc.createElement('span');
-        info.style.display = 'inline-flex';
-        info.style.alignItems = 'center';
-        info.style.gap = '0.45rem';
-        info.innerHTML = `${SEA_BRAND_LOGO(18)}<span>${msg.hiddenStatus}</span>`;
-        hiddenBar.appendChild(info);
-        hiddenBar.appendChild(btn);
-        wrapper.appendChild(hiddenBar);
-      }
-
-      container.innerHTML = '';
-      container.appendChild(wrapper);
-      return;
+  const renderStatusPills = (
+    statusGroup: HTMLElement,
+    isMutHighlightActive: boolean,
+    isPausedNow: boolean,
+    msg: (typeof MESSAGES)[DevToolsLocale]
+  ): void => {
+    statusGroup.innerHTML = '';
+    if (isMutHighlightActive) {
+      const mutBadge = doc.createElement('span');
+      mutBadge.className = 'sea-dt-status-pill sea-dt-status-live';
+      mutBadge.title = msg.mutationActiveBadge;
+      mutBadge.innerHTML = `<span class="sea-dt-stat-dot" style="background:#22d3ee" aria-hidden="true"></span><span class="sea-dt-btn-label">${msg.mutationActiveBadge}</span>`;
+      statusGroup.appendChild(mutBadge);
     }
-
-    const panel = doc.createElement('div');
-    panel.className = [
-      'sea-dt-panel',
-      !isFloating ? 'sea-dt-embedded' : '',
-      isMinimized ? 'sea-dt-minimized' : '',
-    ]
-      .filter(Boolean)
-      .join(' ');
-
-    // Header
-    const header = doc.createElement('header');
-    header.className = 'sea-dt-header';
-
-    const headerTop = doc.createElement('div');
-    headerTop.className = 'sea-dt-header-top';
-
-    const isMutHighlightActive = mutationHighlighter.isEnabled();
-
-    const statGroup = doc.createElement('div');
-    statGroup.className = 'sea-dt-stat-group';
-    statGroup.innerHTML = `
-      <span class="sea-dt-stat-item" title="${msg.signalsTitle(snapshot.stats.totalSignals)}">
-        <span class="sea-dt-stat-dot" style="background:#4ade80" aria-hidden="true"></span>
-        <span>${snapshot.stats.totalSignals}</span>
-      </span>
-      <span class="sea-dt-stat-sep" aria-hidden="true"></span>
-      <span class="sea-dt-stat-item" title="${msg.computedsTitle(snapshot.stats.totalComputeds)}">
-        <span class="sea-dt-stat-diamond" style="background:#60a5fa" aria-hidden="true"></span>
-        <span>${snapshot.stats.totalComputeds}</span>
-      </span>
-      <span class="sea-dt-stat-sep" aria-hidden="true"></span>
-      <span class="sea-dt-stat-item" title="${msg.effectsTitle(snapshot.stats.totalEffects)}">
-        <span class="sea-dt-stat-square" style="background:#f472b6" aria-hidden="true"></span>
-        <span>${snapshot.stats.totalEffects}</span>
-      </span>
-    `;
-
-    const headerLeft = doc.createElement('div');
-    headerLeft.className = 'sea-dt-header-brand';
-    headerLeft.innerHTML = `
-      <div class="sea-dt-brand-title" title="Sea DevTools">
-        <span style="display:inline-flex">${SEA_BRAND_LOGO(18)}</span>
-      </div>
-    `;
-
-    if (isMinimized) {
-      const brandDivider = doc.createElement('span');
-      brandDivider.className = 'sea-dt-brand-divider';
-      brandDivider.setAttribute('aria-hidden', 'true');
-      headerLeft.appendChild(brandDivider);
-      headerLeft.appendChild(statGroup);
-    }
-
-    if (isMutHighlightActive || isPaused) {
-      const statusGroup = doc.createElement('div');
-      statusGroup.className = 'sea-dt-status-group';
-
-      if (isMutHighlightActive) {
-        const mutBadge = doc.createElement('span');
-        mutBadge.className = 'sea-dt-status-pill sea-dt-status-live';
-        mutBadge.title = msg.mutationActiveBadge;
-        mutBadge.innerHTML = `<span class="sea-dt-stat-dot" style="background:#22d3ee" aria-hidden="true"></span><span class="sea-dt-btn-label">${msg.mutationActiveBadge}</span>`;
-        statusGroup.appendChild(mutBadge);
-      }
-
-      if (isPaused) {
-        const pausedTag = doc.createElement('span');
-        pausedTag.className = 'sea-dt-status-pill sea-dt-status-paused';
-        pausedTag.title = msg.pausedBadge;
-        pausedTag.innerHTML = `<span class="sea-dt-stat-dot" style="background:#fbbf24" aria-hidden="true"></span><span class="sea-dt-btn-label">${msg.pausedBadge}</span>`;
-        statusGroup.appendChild(pausedTag);
-      }
-
-      headerLeft.appendChild(statusGroup);
-    }
-
-    const headerRight = doc.createElement('div');
-    headerRight.className = 'sea-dt-window-controls';
-
-    const actionGroup = doc.createElement('div');
-    actionGroup.className = 'sea-dt-action-group';
-
-    const highlightBtn = doc.createElement('button');
-    highlightBtn.type = 'button';
-    highlightBtn.className = `sea-dt-btn ${isMutHighlightActive ? 'sea-dt-btn-highlight-active' : 'sea-dt-btn-secondary'}`;
-    highlightBtn.setAttribute('data-devtools-action', 'toggle-mutation-highlight');
-    highlightBtn.title = isMutHighlightActive
-      ? msg.mutationHighlightActiveTitle
-      : msg.mutationHighlightInactiveTitle;
-    highlightBtn.innerHTML = `${ICONS.scan}<span class="sea-dt-btn-label">${msg.mutationHighlightLabel}</span>`;
-    highlightBtn.onclick = () => {
-      mutationHighlighter.toggle();
-      renderUi();
-    };
-
-    const pauseBtn = doc.createElement('button');
-    pauseBtn.type = 'button';
-    pauseBtn.className = `sea-dt-btn ${isPaused ? 'sea-dt-btn-warning' : 'sea-dt-btn-secondary'}`;
-    pauseBtn.setAttribute('data-devtools-action', 'pause');
-    pauseBtn.title = isPaused ? msg.resumeTitle : msg.pauseTitle;
-    pauseBtn.innerHTML = `${isPaused ? ICONS.play : ICONS.pause}<span class="sea-dt-btn-label">${isPaused ? msg.resumeLabel : msg.pauseLabel}</span>`;
-    pauseBtn.onclick = () => {
-      isPaused = !isPaused;
-      renderUi();
-    };
-
-    actionGroup.appendChild(highlightBtn);
-    actionGroup.appendChild(pauseBtn);
-
-    const divider = doc.createElement('span');
-    divider.className = 'sea-dt-divider';
-    divider.setAttribute('aria-hidden', 'true');
-
-    const chromeGroup = doc.createElement('div');
-    chromeGroup.className = 'sea-dt-chrome-group';
-
-    const minimizeBtn = doc.createElement('button');
-    minimizeBtn.type = 'button';
-    minimizeBtn.className = 'sea-dt-btn sea-dt-btn-chrome';
-    minimizeBtn.setAttribute('data-devtools-action', isMinimized ? 'restore' : 'minimize');
-    minimizeBtn.setAttribute(
-      'aria-label',
-      isMinimized ? msg.restoreAria : msg.minimizeAria
-    );
-    minimizeBtn.title = isMinimized ? msg.restoreTitle : msg.minimizeTitle;
-    minimizeBtn.innerHTML = isMinimized ? ICONS.restore : ICONS.minimize;
-    minimizeBtn.onclick = () => {
-      isMinimized = !isMinimized;
-      renderUi();
-    };
-
-    const hideBtn = doc.createElement('button');
-    hideBtn.type = 'button';
-    hideBtn.className = 'sea-dt-btn sea-dt-btn-chrome sea-dt-btn-danger';
-    hideBtn.setAttribute('data-devtools-action', 'hide');
-    hideBtn.setAttribute('aria-label', msg.hideAria);
-    hideBtn.title = msg.hideTitle;
-    hideBtn.innerHTML = ICONS.hide;
-    hideBtn.onclick = () => {
-      isOpen = false;
-      isMinimized = false;
-      renderUi();
-    };
-
-    chromeGroup.appendChild(minimizeBtn);
-    chromeGroup.appendChild(hideBtn);
-
-    headerRight.appendChild(actionGroup);
-    headerRight.appendChild(divider);
-    headerRight.appendChild(chromeGroup);
-
-    headerTop.appendChild(headerLeft);
-    headerTop.appendChild(headerRight);
-    header.appendChild(headerTop);
-
-    if (!isMinimized) {
-      const navBar = doc.createElement('div');
-      navBar.className = 'sea-dt-nav-bar';
-
-      navBar.appendChild(statGroup);
-
-      const tabsScroll = doc.createElement('div');
-      tabsScroll.className = 'sea-dt-tabs-scroll';
-
-      const tabsNav = doc.createElement('nav');
-      tabsNav.className = 'sea-dt-segmented';
-      tabsNav.setAttribute('aria-label', msg.navAriaLabel);
-
-      const tabs: Array<{ id: typeof activeTab; label: string; icon: string }> = [
-        { id: 'graph', label: msg.tabGraph, icon: ICONS.graph },
-        { id: 'mutations', label: msg.tabMutations, icon: ICONS.scan },
-        { id: 'state', label: msg.tabState, icon: ICONS.state },
-        { id: 'timeline', label: msg.tabTimeline, icon: ICONS.timeline },
-        { id: 'diagnostics', label: msg.tabDiagnostics, icon: ICONS.diagnostics },
-      ];
-
-      for (const t of tabs) {
-        const tabBtn = doc.createElement('button');
-        tabBtn.type = 'button';
-        tabBtn.className = `sea-dt-tab-btn ${activeTab === t.id ? 'active' : ''}`;
-        tabBtn.innerHTML = `${t.icon}<span>${t.label}</span>`;
-        tabBtn.onclick = () => {
-          activeTab = t.id;
-          renderUi();
-        };
-        tabsNav.appendChild(tabBtn);
-      }
-
-      tabsScroll.appendChild(tabsNav);
-      navBar.appendChild(tabsScroll);
-      header.appendChild(navBar);
-    }
-
-    panel.appendChild(header);
-
-    // Body based on activeTab (collapsed when minimized)
-    if (!isMinimized) {
-      const body = doc.createElement('div');
-      body.className = 'sea-dt-body';
-
-      if (activeTab === 'graph') {
-        renderGraphTab(body, snapshot);
-      } else if (activeTab === 'mutations') {
-        renderMutationsTab(body);
-      } else if (activeTab === 'state') {
-        renderStateTab(body, snapshot);
-      } else if (activeTab === 'timeline') {
-        renderTimelineTab(body);
-      } else if (activeTab === 'diagnostics') {
-        renderDiagnosticsTab(body, snapshot);
-      }
-
-      panel.appendChild(body);
-    }
-
-    wrapper.appendChild(panel);
-    container.innerHTML = '';
-    container.appendChild(wrapper);
-
-    if (wasSearchFocused) {
-      const nextSearch = wrapper.querySelector('.sea-dt-search-input') as HTMLInputElement | null;
-      if (nextSearch) {
-        nextSearch.focus();
-        if (selectionStart !== null && selectionEnd !== null) {
-          try {
-            nextSearch.setSelectionRange(selectionStart, selectionEnd);
-          } catch {
-            // ignore
-          }
-        }
-      }
+    if (isPausedNow) {
+      const pausedTag = doc.createElement('span');
+      pausedTag.className = 'sea-dt-status-pill sea-dt-status-paused';
+      pausedTag.title = msg.pausedBadge;
+      pausedTag.innerHTML = `<span class="sea-dt-stat-dot" style="background:#fbbf24" aria-hidden="true"></span><span class="sea-dt-btn-label">${msg.pausedBadge}</span>`;
+      statusGroup.appendChild(pausedTag);
     }
   };
 
-  const renderGraphTab = (
-    body: HTMLElement,
+  const updateInspectorSidebar = (body: HTMLElement): void => {
+    const existingAside = body.querySelector('aside');
+    if (selectedNodeId == null) {
+      if (existingAside) existingAside.remove();
+      return;
+    }
+
+    const selected = controller.inspectNode(selectedNodeId);
+    if (!selected) {
+      if (existingAside) existingAside.remove();
+      selectedNodeId = null;
+      return;
+    }
+
+    // If active focus is inside the sidebar (e.g. typing a value), do not wipe it
+    if (existingAside != null && existingAside.contains(doc.activeElement)) {
+      return;
+    }
+
+    if (existingAside) {
+      existingAside.remove();
+    }
+    renderNodeInspector(body, selected);
+  };
+
+  const updateGraphViewport = (
+    viewport: HTMLElement,
     snapshot: DevToolsGraphSnapshot
   ): void => {
     const msg = MESSAGES[activeLocale];
-    const mainCol = doc.createElement('div');
-    mainCol.style.flex = '1';
-    mainCol.style.display = 'flex';
-    mainCol.style.flexDirection = 'column';
-    mainCol.style.overflow = 'hidden';
-
-    // Toolbar
-    const toolbar = doc.createElement('div');
-    toolbar.className = 'sea-dt-toolbar';
-
-    const searchInput = doc.createElement('input');
-    searchInput.type = 'text';
-    searchInput.className = 'sea-dt-input sea-dt-search-input';
-    searchInput.style.flex = '1';
-    searchInput.style.minWidth = '72px';
-    searchInput.placeholder = msg.filterPlaceholder;
-    searchInput.value = filterText;
-    searchInput.oninput = (e) => {
-      filterText = (e.target as HTMLInputElement).value;
-      renderUi();
-    };
-    toolbar.appendChild(searchInput);
-
-    const filterGroup = doc.createElement('div');
-    filterGroup.className = 'sea-dt-segmented';
-
-    const filterBtns: Array<{ id: typeof filterKind; label: string }> = [
-      { id: 'all', label: msg.filterAll },
-      { id: 'signal', label: msg.filterSignals },
-      { id: 'computed', label: msg.filterComputeds },
-      { id: 'effect', label: msg.filterEffects },
-    ];
-
-    for (const fb of filterBtns) {
-      const b = doc.createElement('button');
-      b.type = 'button';
-      b.className = `sea-dt-tab-btn ${filterKind === fb.id ? 'active' : ''}`;
-      b.textContent = fb.label;
-      b.onclick = () => {
-        filterKind = fb.id;
-        renderUi();
-      };
-      filterGroup.appendChild(b);
-    }
-
-    toolbar.appendChild(filterGroup);
-    mainCol.appendChild(toolbar);
 
     // Filter nodes
     const filteredNodes = snapshot.nodes.filter((n) => {
@@ -1349,60 +1151,53 @@ export function mountDevTools(
       padding: 30,
     });
 
-    // Viewport
-    const viewport = doc.createElement('div');
-    viewport.style.flex = '1';
-    viewport.style.overflow = 'auto';
-    viewport.style.position = 'relative';
-    viewport.style.background = '#060a11';
-
-    const canvas = doc.createElement('div');
-    canvas.style.position = 'relative';
+    let canvas = viewport.querySelector('.sea-dt-canvas') as HTMLElement | null;
+    if (!canvas) {
+      canvas = doc.createElement('div');
+      canvas.className = 'sea-dt-canvas';
+      canvas.style.position = 'relative';
+      viewport.appendChild(canvas);
+    }
     canvas.style.width = `${layout.width}px`;
     canvas.style.height = `${layout.height}px`;
 
-    // SVG Edges
-    const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    let svg = canvas.querySelector('svg') as SVGSVGElement | null;
+    if (!svg) {
+      svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.style.position = 'absolute';
+      svg.style.top = '0';
+      svg.style.left = '0';
+      svg.style.pointerEvents = 'none';
+      canvas.appendChild(svg);
+    }
     svg.setAttribute('width', String(layout.width));
     svg.setAttribute('height', String(layout.height));
-    svg.style.position = 'absolute';
-    svg.style.top = '0';
-    svg.style.left = '0';
-    svg.style.pointerEvents = 'none';
 
-    // Markers
-    const defs = doc.createElementNS('http://www.w3.org/2000/svg', 'defs');
-    defs.innerHTML = `
-      <marker id="sea-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-        <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
-      </marker>
-      <marker id="sea-arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-        <path d="M 0 1 L 10 5 L 0 9 z" fill="#06b6d4" />
-      </marker>
-    `;
-    svg.appendChild(defs);
+    const edgePaths: string[] = [
+      '<defs>',
+      '<marker id="sea-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" /></marker>',
+      '<marker id="sea-arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#06b6d4" /></marker>',
+      '</defs>',
+    ];
 
     for (const e of layout.edges) {
       const isConnected =
         selectedNodeId === e.source || selectedNodeId === e.target;
-      const pathEl = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
-      pathEl.setAttribute('d', e.path);
-      pathEl.setAttribute(
-        'stroke',
-        isConnected ? '#06b6d4' : e.active ? '#38bdf8' : '#334155'
+      const stroke = isConnected ? '#06b6d4' : e.active ? '#38bdf8' : '#334155';
+      const strokeWidth = isConnected ? '2.5' : '1.5';
+      const dash = isConnected ? 'none' : '4,3';
+      const marker = isConnected ? 'url(#sea-arrow-active)' : 'url(#sea-arrow)';
+      edgePaths.push(
+        `<path d="${e.path}" stroke="${stroke}" stroke-width="${strokeWidth}" fill="none" stroke-dasharray="${dash}" marker-end="${marker}" />`
       );
-      pathEl.setAttribute('stroke-width', isConnected ? '2.5' : '1.5');
-      pathEl.setAttribute('fill', 'none');
-      pathEl.setAttribute('stroke-dasharray', isConnected ? 'none' : '4,3');
-      pathEl.setAttribute(
-        'marker-end',
-        isConnected ? 'url(#sea-arrow-active)' : 'url(#sea-arrow)'
-      );
-      svg.appendChild(pathEl);
     }
-    canvas.appendChild(svg);
+    svg.innerHTML = edgePaths.join('');
 
-    // Nodes
+    // Remove old node cards
+    canvas.querySelectorAll('.sea-dt-node-card').forEach((el) => el.remove());
+
+    // Nodes (batched in DocumentFragment)
+    const nodesFrag = doc.createDocumentFragment();
     for (const node of layout.nodes) {
       const nodeEl = doc.createElement('div');
       nodeEl.className = `sea-dt-node-card ${selectedNodeId === node.id ? 'selected' : ''}`;
@@ -1432,41 +1227,477 @@ export function mountDevTools(
             ? '#38bdf8'
             : '#22c55e';
 
+      const safeName = escapeHtml(node.name);
+      const safeVal = escapeHtml(node.formattedValue);
+
       nodeEl.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:0.35rem">
-          <span style="font-weight:600;color:#f8fafc;font-size:0.775rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${node.name}">
-            ${node.name}
+          <span style="font-weight:600;color:#f8fafc;font-size:0.775rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${safeName}">
+            ${safeName}
           </span>
-          <span style="width:7px;height:7px;border-radius:9999px;background:${stateDot}" title="${msg.nodeStateTitle(node.state)}"></span>
+          <span style="width:7px;height:7px;border-radius:9999px;background:${stateDot}" title="${escapeHtml(msg.nodeStateTitle(node.state))}"></span>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:0.25rem">
           <span style="font-size:0.675rem;color:${kindColor};font-weight:700;text-transform:uppercase">
             ${node.kind}
           </span>
-          <span style="font-family:ui-monospace,monospace;font-size:0.7rem;color:#cbd5e1;background:#1e293b;padding:0.1rem 0.35rem;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:85px" title="${node.formattedValue}">
-            ${node.formattedValue}
+          <span style="font-family:ui-monospace,monospace;font-size:0.7rem;color:#cbd5e1;background:#1e293b;padding:0.1rem 0.35rem;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:85px" title="${safeVal}">
+            ${safeVal}
           </span>
         </div>
       `;
 
       nodeEl.onclick = () => {
         selectedNodeId = selectedNodeId === node.id ? null : node.id;
-        renderUi();
+        updateGraphViewport(viewport, controller.getSnapshot());
+        const bodyEl = viewport.closest('.sea-dt-body') as HTMLElement | null;
+        if (bodyEl) {
+          updateInspectorSidebar(bodyEl);
+        }
       };
 
-      canvas.appendChild(nodeEl);
+      nodesFrag.appendChild(nodeEl);
     }
 
-    viewport.appendChild(canvas);
-    mainCol.appendChild(viewport);
-    body.appendChild(mainCol);
+    canvas.appendChild(nodesFrag);
+  };
 
-    // Inspector Sidebar
-    if (selectedNodeId != null) {
-      const selected = controller.inspectNode(selectedNodeId);
-      if (selected) {
-        renderNodeInspector(body, selected);
+  const renderGraphTab = (
+    body: HTMLElement,
+    snapshot: DevToolsGraphSnapshot,
+    isFullMount = true
+  ): void => {
+    const msg = MESSAGES[activeLocale];
+    let mainCol = body.querySelector('.sea-dt-graph-main-col') as HTMLElement | null;
+
+    if (isFullMount || !mainCol) {
+      body.innerHTML = '';
+      mainCol = doc.createElement('div');
+      mainCol.className = 'sea-dt-graph-main-col';
+      mainCol.style.flex = '1';
+      mainCol.style.display = 'flex';
+      mainCol.style.flexDirection = 'column';
+      mainCol.style.overflow = 'hidden';
+
+      // Toolbar
+      const toolbar = doc.createElement('div');
+      toolbar.className = 'sea-dt-toolbar';
+
+      const searchInput = doc.createElement('input');
+      searchInput.type = 'text';
+      searchInput.className = 'sea-dt-input sea-dt-search-input';
+      searchInput.style.flex = '1';
+      searchInput.style.minWidth = '72px';
+      searchInput.placeholder = msg.filterPlaceholder;
+      searchInput.value = filterText;
+      searchInput.oninput = (e) => {
+        filterText = (e.target as HTMLInputElement).value;
+        const vp = mainCol?.querySelector('.sea-dt-graph-viewport') as HTMLElement | null;
+        if (vp) {
+          updateGraphViewport(vp, controller.getSnapshot());
+        }
+      };
+      toolbar.appendChild(searchInput);
+
+      const filterGroup = doc.createElement('div');
+      filterGroup.className = 'sea-dt-segmented';
+
+      const filterBtns: Array<{ id: typeof filterKind; label: string }> = [
+        { id: 'all', label: msg.filterAll },
+        { id: 'signal', label: msg.filterSignals },
+        { id: 'computed', label: msg.filterComputeds },
+        { id: 'effect', label: msg.filterEffects },
+      ];
+
+      for (const fb of filterBtns) {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.setAttribute('data-filter-kind', fb.id);
+        b.className = `sea-dt-tab-btn ${filterKind === fb.id ? 'active' : ''}`;
+        b.textContent = fb.label;
+        b.onclick = () => {
+          filterKind = fb.id;
+          filterGroup.querySelectorAll('.sea-dt-tab-btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.getAttribute('data-filter-kind') === filterKind);
+          });
+          const vp = mainCol?.querySelector('.sea-dt-graph-viewport') as HTMLElement | null;
+          if (vp) {
+            updateGraphViewport(vp, controller.getSnapshot());
+          }
+        };
+        filterGroup.appendChild(b);
       }
+
+      toolbar.appendChild(filterGroup);
+      mainCol.appendChild(toolbar);
+
+      // Viewport
+      const viewport = doc.createElement('div');
+      viewport.className = 'sea-dt-graph-viewport';
+      viewport.style.flex = '1';
+      viewport.style.overflow = 'auto';
+      viewport.style.position = 'relative';
+      viewport.style.background = '#060a11';
+
+      mainCol.appendChild(viewport);
+      body.appendChild(mainCol);
+
+      updateGraphViewport(viewport, snapshot);
+      updateInspectorSidebar(body);
+    } else {
+      // In-place update: search input and toolbar are completely preserved
+      const searchInput = mainCol.querySelector('.sea-dt-search-input') as HTMLInputElement | null;
+      if (searchInput && doc.activeElement !== searchInput && searchInput.value !== filterText) {
+        searchInput.value = filterText;
+      }
+
+      mainCol.querySelectorAll('[data-filter-kind]').forEach((btn) => {
+        btn.classList.toggle('active', btn.getAttribute('data-filter-kind') === filterKind);
+      });
+
+      const viewport = mainCol.querySelector('.sea-dt-graph-viewport') as HTMLElement | null;
+      if (viewport) {
+        updateGraphViewport(viewport, snapshot);
+      }
+      updateInspectorSidebar(body);
+    }
+  };
+
+  const renderUi = (): void => {
+    if (isDestroyed || isRendering) return;
+    cancelScheduledRender();
+    isRendering = true;
+    try {
+      const snapshot = controller.getSnapshot();
+      const msg = MESSAGES[activeLocale];
+
+      if (!isOpen) {
+        if (renderedViewMode !== 'closed' || renderedLocale !== activeLocale) {
+          wrapper.innerHTML = '';
+          const btn = doc.createElement('button');
+          btn.type = 'button';
+          btn.className = isFloating
+            ? 'sea-dt-floating-btn'
+            : 'sea-dt-floating-btn sea-dt-embedded-launcher';
+          btn.setAttribute('aria-label', msg.openAria);
+          btn.title = msg.openTitle;
+          btn.innerHTML = `
+            <span style="display:inline-flex">${SEA_BRAND_LOGO(24)}</span>
+            <span class="sea-dt-badge">${snapshot.stats.totalNodes}</span>
+          `;
+          btn.onclick = () => {
+            isOpen = true;
+            isMinimized = false;
+            renderUi();
+          };
+
+          if (isFloating) {
+            wrapper.appendChild(btn);
+          } else {
+            const hiddenBar = doc.createElement('div');
+            hiddenBar.className = 'sea-dt-embedded-hidden-state';
+            const info = doc.createElement('span');
+            info.style.display = 'inline-flex';
+            info.style.alignItems = 'center';
+            info.style.gap = '0.45rem';
+            info.innerHTML = `${SEA_BRAND_LOGO(18)}<span>${msg.hiddenStatus}</span>`;
+            hiddenBar.appendChild(info);
+            hiddenBar.appendChild(btn);
+            wrapper.appendChild(hiddenBar);
+          }
+
+          renderedViewMode = 'closed';
+          renderedLocale = activeLocale;
+          renderedMinimized = null;
+          renderedActiveTab = null;
+        } else {
+          const badge = wrapper.querySelector('.sea-dt-badge');
+          if (badge) badge.textContent = String(snapshot.stats.totalNodes);
+        }
+
+        if (wrapper.parentNode !== container) {
+          container.innerHTML = '';
+          container.appendChild(wrapper);
+        }
+        return;
+      }
+
+      const isMutHighlightActive = mutationHighlighter.isEnabled();
+      const shouldRebuildPanel =
+        renderedViewMode !== 'open' ||
+        renderedLocale !== activeLocale ||
+        renderedMinimized !== isMinimized ||
+        !wrapper.querySelector('.sea-dt-panel');
+
+      if (shouldRebuildPanel) {
+        wrapper.innerHTML = '';
+
+        const panel = doc.createElement('div');
+        panel.className = [
+          'sea-dt-panel',
+          !isFloating ? 'sea-dt-embedded' : '',
+          isMinimized ? 'sea-dt-minimized' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+
+        // Header
+        const header = doc.createElement('header');
+        header.className = 'sea-dt-header';
+
+        const headerTop = doc.createElement('div');
+        headerTop.className = 'sea-dt-header-top';
+
+        const statGroup = doc.createElement('div');
+        statGroup.className = 'sea-dt-stat-group';
+        statGroup.innerHTML = `
+          <span class="sea-dt-stat-item" title="${msg.signalsTitle(snapshot.stats.totalSignals)}">
+            <span class="sea-dt-stat-dot" style="background:#4ade80" aria-hidden="true"></span>
+            <span data-stat="signals">${snapshot.stats.totalSignals}</span>
+          </span>
+          <span class="sea-dt-stat-sep" aria-hidden="true"></span>
+          <span class="sea-dt-stat-item" title="${msg.computedsTitle(snapshot.stats.totalComputeds)}">
+            <span class="sea-dt-stat-diamond" style="background:#60a5fa" aria-hidden="true"></span>
+            <span data-stat="computeds">${snapshot.stats.totalComputeds}</span>
+          </span>
+          <span class="sea-dt-stat-sep" aria-hidden="true"></span>
+          <span class="sea-dt-stat-item" title="${msg.effectsTitle(snapshot.stats.totalEffects)}">
+            <span class="sea-dt-stat-square" style="background:#f472b6" aria-hidden="true"></span>
+            <span data-stat="effects">${snapshot.stats.totalEffects}</span>
+          </span>
+        `;
+
+        const headerLeft = doc.createElement('div');
+        headerLeft.className = 'sea-dt-header-brand';
+        headerLeft.innerHTML = `
+          <div class="sea-dt-brand-title" title="Sea DevTools">
+            <span style="display:inline-flex">${SEA_BRAND_LOGO(18)}</span>
+          </div>
+        `;
+
+        if (isMinimized) {
+          const brandDivider = doc.createElement('span');
+          brandDivider.className = 'sea-dt-brand-divider';
+          brandDivider.setAttribute('aria-hidden', 'true');
+          headerLeft.appendChild(brandDivider);
+          headerLeft.appendChild(statGroup);
+        }
+
+        const statusGroup = doc.createElement('div');
+        statusGroup.className = 'sea-dt-status-group';
+        renderStatusPills(statusGroup, isMutHighlightActive, isPaused, msg);
+        headerLeft.appendChild(statusGroup);
+
+        const headerRight = doc.createElement('div');
+        headerRight.className = 'sea-dt-window-controls';
+
+        const actionGroup = doc.createElement('div');
+        actionGroup.className = 'sea-dt-action-group';
+
+        const highlightBtn = doc.createElement('button');
+        highlightBtn.type = 'button';
+        highlightBtn.className = `sea-dt-btn ${isMutHighlightActive ? 'sea-dt-btn-highlight-active' : 'sea-dt-btn-secondary'}`;
+        highlightBtn.setAttribute('data-devtools-action', 'toggle-mutation-highlight');
+        highlightBtn.title = isMutHighlightActive
+          ? msg.mutationHighlightActiveTitle
+          : msg.mutationHighlightInactiveTitle;
+        highlightBtn.innerHTML = `${ICONS.scan}<span class="sea-dt-btn-label">${msg.mutationHighlightLabel}</span>`;
+        highlightBtn.onclick = () => {
+          mutationHighlighter.toggle();
+          renderUi();
+        };
+
+        const pauseBtn = doc.createElement('button');
+        pauseBtn.type = 'button';
+        pauseBtn.className = `sea-dt-btn ${isPaused ? 'sea-dt-btn-warning' : 'sea-dt-btn-secondary'}`;
+        pauseBtn.setAttribute('data-devtools-action', 'pause');
+        pauseBtn.title = isPaused ? msg.resumeTitle : msg.pauseTitle;
+        pauseBtn.innerHTML = `${isPaused ? ICONS.play : ICONS.pause}<span class="sea-dt-btn-label">${isPaused ? msg.resumeLabel : msg.pauseLabel}</span>`;
+        pauseBtn.onclick = () => {
+          isPaused = !isPaused;
+          renderUi();
+        };
+
+        actionGroup.appendChild(highlightBtn);
+        actionGroup.appendChild(pauseBtn);
+
+        const divider = doc.createElement('span');
+        divider.className = 'sea-dt-divider';
+        divider.setAttribute('aria-hidden', 'true');
+
+        const chromeGroup = doc.createElement('div');
+        chromeGroup.className = 'sea-dt-chrome-group';
+
+        const minimizeBtn = doc.createElement('button');
+        minimizeBtn.type = 'button';
+        minimizeBtn.className = 'sea-dt-btn sea-dt-btn-chrome';
+        minimizeBtn.setAttribute('data-devtools-action', isMinimized ? 'restore' : 'minimize');
+        minimizeBtn.setAttribute(
+          'aria-label',
+          isMinimized ? msg.restoreAria : msg.minimizeAria
+        );
+        minimizeBtn.title = isMinimized ? msg.restoreTitle : msg.minimizeTitle;
+        minimizeBtn.innerHTML = isMinimized ? ICONS.restore : ICONS.minimize;
+        minimizeBtn.onclick = () => {
+          isMinimized = !isMinimized;
+          renderUi();
+        };
+
+        const hideBtn = doc.createElement('button');
+        hideBtn.type = 'button';
+        hideBtn.className = 'sea-dt-btn sea-dt-btn-chrome sea-dt-btn-danger';
+        hideBtn.setAttribute('data-devtools-action', 'hide');
+        hideBtn.setAttribute('aria-label', msg.hideAria);
+        hideBtn.title = msg.hideTitle;
+        hideBtn.innerHTML = ICONS.hide;
+        hideBtn.onclick = () => {
+          isOpen = false;
+          isMinimized = false;
+          renderUi();
+        };
+
+        chromeGroup.appendChild(minimizeBtn);
+        chromeGroup.appendChild(hideBtn);
+
+        headerRight.appendChild(actionGroup);
+        headerRight.appendChild(divider);
+        headerRight.appendChild(chromeGroup);
+
+        headerTop.appendChild(headerLeft);
+        headerTop.appendChild(headerRight);
+        header.appendChild(headerTop);
+
+        if (!isMinimized) {
+          const navBar = doc.createElement('div');
+          navBar.className = 'sea-dt-nav-bar';
+          navBar.appendChild(statGroup);
+
+          const tabsScroll = doc.createElement('div');
+          tabsScroll.className = 'sea-dt-tabs-scroll';
+
+          const tabsNav = doc.createElement('nav');
+          tabsNav.className = 'sea-dt-segmented';
+          tabsNav.setAttribute('aria-label', msg.navAriaLabel);
+
+          const tabs: Array<{ id: typeof activeTab; label: string; icon: string }> = [
+            { id: 'graph', label: msg.tabGraph, icon: ICONS.graph },
+            { id: 'mutations', label: msg.tabMutations, icon: ICONS.scan },
+            { id: 'state', label: msg.tabState, icon: ICONS.state },
+            { id: 'timeline', label: msg.tabTimeline, icon: ICONS.timeline },
+            { id: 'diagnostics', label: msg.tabDiagnostics, icon: ICONS.diagnostics },
+          ];
+
+          for (const t of tabs) {
+            const tabBtn = doc.createElement('button');
+            tabBtn.type = 'button';
+            tabBtn.setAttribute('data-tab-id', t.id);
+            tabBtn.className = `sea-dt-tab-btn ${activeTab === t.id ? 'active' : ''}`;
+            tabBtn.innerHTML = `${t.icon}<span>${t.label}</span>`;
+            tabBtn.onclick = () => {
+              activeTab = t.id;
+              renderUi();
+            };
+            tabsNav.appendChild(tabBtn);
+          }
+
+          tabsScroll.appendChild(tabsNav);
+          navBar.appendChild(tabsScroll);
+          header.appendChild(navBar);
+        }
+
+        panel.appendChild(header);
+
+        if (!isMinimized) {
+          const body = doc.createElement('div');
+          body.className = 'sea-dt-body';
+          panel.appendChild(body);
+        }
+
+        wrapper.appendChild(panel);
+
+        renderedViewMode = 'open';
+        renderedLocale = activeLocale;
+        renderedMinimized = isMinimized;
+        renderedActiveTab = null;
+      } else {
+        // In-place update of header stats and controls
+        wrapper.querySelectorAll('[data-stat="signals"]').forEach((el) => {
+          el.textContent = String(snapshot.stats.totalSignals);
+        });
+        wrapper.querySelectorAll('[data-stat="computeds"]').forEach((el) => {
+          el.textContent = String(snapshot.stats.totalComputeds);
+        });
+        wrapper.querySelectorAll('[data-stat="effects"]').forEach((el) => {
+          el.textContent = String(snapshot.stats.totalEffects);
+        });
+
+        const statusGroup = wrapper.querySelector('.sea-dt-status-group') as HTMLElement | null;
+        if (statusGroup) {
+          renderStatusPills(statusGroup, isMutHighlightActive, isPaused, msg);
+        }
+
+        const highlightBtn = wrapper.querySelector('[data-devtools-action="toggle-mutation-highlight"]') as HTMLButtonElement | null;
+        if (highlightBtn) {
+          highlightBtn.className = `sea-dt-btn ${isMutHighlightActive ? 'sea-dt-btn-highlight-active' : 'sea-dt-btn-secondary'}`;
+          highlightBtn.title = isMutHighlightActive
+            ? msg.mutationHighlightActiveTitle
+            : msg.mutationHighlightInactiveTitle;
+        }
+
+        const pauseBtn = wrapper.querySelector('[data-devtools-action="pause"]') as HTMLButtonElement | null;
+        if (pauseBtn) {
+          pauseBtn.className = `sea-dt-btn ${isPaused ? 'sea-dt-btn-warning' : 'sea-dt-btn-secondary'}`;
+          pauseBtn.title = isPaused ? msg.resumeTitle : msg.pauseTitle;
+          pauseBtn.innerHTML = `${isPaused ? ICONS.play : ICONS.pause}<span class="sea-dt-btn-label">${isPaused ? msg.resumeLabel : msg.pauseLabel}</span>`;
+        }
+
+        wrapper.querySelectorAll('.sea-dt-tab-btn[data-tab-id]').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-tab-id') === activeTab);
+        });
+      }
+
+      if (wrapper.parentNode !== container) {
+        container.innerHTML = '';
+        container.appendChild(wrapper);
+      }
+
+      // If not minimized, update body
+      if (!isMinimized) {
+        const body = wrapper.querySelector('.sea-dt-body') as HTMLElement | null;
+        if (body) {
+          const tabChanged = renderedActiveTab !== activeTab;
+          if (tabChanged) {
+            body.innerHTML = '';
+            renderedActiveTab = activeTab;
+            if (activeTab === 'graph') {
+              renderGraphTab(body, snapshot, true);
+            } else if (activeTab === 'mutations') {
+              renderMutationsTab(body);
+            } else if (activeTab === 'state') {
+              renderStateTab(body, snapshot);
+            } else if (activeTab === 'timeline') {
+              renderTimelineTab(body);
+            } else if (activeTab === 'diagnostics') {
+              renderDiagnosticsTab(body, snapshot);
+            }
+          } else {
+            // Same tab, in-place update
+            if (activeTab === 'graph') {
+              renderGraphTab(body, snapshot, false);
+            } else if (activeTab === 'mutations') {
+              renderMutationsTab(body);
+            } else if (activeTab === 'state') {
+              renderStateTab(body, snapshot);
+            } else if (activeTab === 'timeline') {
+              renderTimelineTab(body);
+            } else if (activeTab === 'diagnostics') {
+              renderDiagnosticsTab(body, snapshot);
+            }
+          }
+        }
+      }
+    } finally {
+      isRendering = false;
     }
   };
 
@@ -1507,7 +1738,7 @@ export function mountDevTools(
     details.innerHTML = `
       <div>
         <div style="color:#94a3b8;font-size:0.7rem;text-transform:uppercase">${msg.nameAndId}</div>
-        <div style="font-weight:600;color:#f8fafc;font-family:ui-monospace,monospace">#${node.id} — ${node.name}</div>
+        <div style="font-weight:600;color:#f8fafc;font-family:ui-monospace,monospace">#${node.id} — ${escapeHtml(node.name)}</div>
       </div>
       <div>
         <div style="color:#94a3b8;font-size:0.7rem;text-transform:uppercase">${msg.typeAndState}</div>
@@ -1519,7 +1750,7 @@ export function mountDevTools(
       </div>
       <div>
         <div style="color:#94a3b8;font-size:0.7rem;text-transform:uppercase">${msg.currentValue}</div>
-        <pre style="background:#0f172a;padding:0.45rem;border-radius:6px;border:1px solid #1e293b;font-family:ui-monospace,monospace;font-size:0.75rem;color:#38bdf8;overflow:auto;margin-top:0.2rem;max-height:120px">${node.formattedValue}</pre>
+        <pre style="background:#0f172a;padding:0.45rem;border-radius:6px;border:1px solid #1e293b;font-family:ui-monospace,monospace;font-size:0.75rem;color:#38bdf8;overflow:auto;margin-top:0.2rem;max-height:120px">${escapeHtml(node.formattedValue)}</pre>
       </div>
     `;
 
@@ -1681,7 +1912,7 @@ export function mountDevTools(
 
       const tdName = doc.createElement('td');
       tdName.style.padding = '0.45rem 0.5rem';
-      tdName.innerHTML = `<strong style="color:#f8fafc">#${node.id}</strong> ${node.name}`;
+      tdName.innerHTML = `<strong style="color:#f8fafc">#${node.id}</strong> ${escapeHtml(node.name)}`;
 
       const tdKind = doc.createElement('td');
       tdKind.style.padding = '0.45rem 0.5rem';
@@ -1798,11 +2029,11 @@ export function mountDevTools(
       row.innerHTML = `
         <div style="display:flex;align-items:center;gap:0.45rem;min-width:0;flex-wrap:wrap">
           <span style="font-size:0.675rem;font-weight:700;color:${typeColor}">${ev.type}</span>
-          ${ev.nodeName ? `<span style="color:#f8fafc;font-weight:600">${ev.nodeName}</span>` : ''}
-          ${ev.info ? `<span style="color:#94a3b8">${ev.info}</span>` : ''}
+          ${ev.nodeName ? `<span style="color:#f8fafc;font-weight:600">${escapeHtml(ev.nodeName)}</span>` : ''}
+          ${ev.info ? `<span style="color:#94a3b8">${escapeHtml(ev.info)}</span>` : ''}
           ${
             ev.oldValue !== undefined || ev.newValue !== undefined
-              ? `<span style="font-family:ui-monospace,monospace;color:#cbd5e1">${JSON.stringify(ev.oldValue)} ➔ <strong style="color:#38bdf8">${JSON.stringify(ev.newValue)}</strong></span>`
+              ? `<span style="font-family:ui-monospace,monospace;color:#cbd5e1">${formatEventValue(ev.oldValue)} ➔ <strong style="color:#38bdf8">${formatEventValue(ev.newValue)}</strong></span>`
               : ''
           }
         </div>
@@ -2171,10 +2402,10 @@ export function mountDevTools(
     body.appendChild(col);
   };
 
-  // Wire event listener to auto-refresh when not paused
+  // Wire event listener to coalesced auto-refresh when open and not paused
   const unsubscribeEvents = controller.onEvent(() => {
     if (!isPaused && isOpen) {
-      renderUi();
+      scheduleRender();
     }
   });
 
@@ -2259,6 +2490,8 @@ export function mountDevTools(
       return mutationHighlighter;
     },
     destroy(): void {
+      isDestroyed = true;
+      cancelScheduledRender();
       unsubscribeEvents();
       if (options.hotkey !== false) {
         doc.removeEventListener('keydown', onKeyDown);

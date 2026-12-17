@@ -88,6 +88,33 @@ function collectPatternNames(pattern: bt.AstNode, out: Set<string>): void {
   }
 }
 
+export function extractPatternIdentifiers(patternStr: string): string[] {
+  const trimmed = patternStr.trim();
+  if (!trimmed) return [];
+  if (/^[a-zA-Z_$][\w$]*$/.test(trimmed)) {
+    return [trimmed];
+  }
+  try {
+    const ast = parse(`let ${trimmed} = null;`, {
+      sourceType: 'module',
+      plugins: ['typescript'],
+    }) as unknown as bt.AstFile;
+    const decl = ast.program.body[0];
+    if (decl && decl.type === 'VariableDeclaration') {
+      const varDecl = decl as bt.AstVariableDeclaration;
+      const id = varDecl.declarations[0]?.id;
+      if (id) {
+        const out = new Set<string>();
+        collectPatternNames(id, out);
+        return Array.from(out);
+      }
+    }
+  } catch {
+    return [];
+  }
+  return [];
+}
+
 function isSimpleLiteralNode(node: bt.AstNode): boolean {
   if (
     node.type === 'NumericLiteral' ||
@@ -157,6 +184,36 @@ function stripOptionalQuestion(node: bt.AstNode, s: MagicString): void {
   }
 }
 
+function stripTsWrapperRanges(node: bt.AstNode, expr: bt.AstNode, s: MagicString): void {
+  if (node.type === 'TSTypeAssertion') {
+    if (node.start != null && expr.start != null) {
+      const parenStart = (expr as unknown as { extra?: { parenStart?: number } }).extra?.parenStart;
+      const removeEnd =
+        typeof parenStart === 'number' && parenStart >= node.start && parenStart <= expr.start
+          ? parenStart
+          : expr.start;
+      if (node.start < removeEnd) {
+        s.remove(node.start, removeEnd);
+      }
+    }
+    return;
+  }
+  if (expr.end != null && node.end != null) {
+    let removeStart = expr.end;
+    for (let i = expr.end; i < node.end; i++) {
+      const ch = s.original[i]!;
+      if (ch === ')') {
+        removeStart = i + 1;
+      } else if (ch !== ' ' && ch !== '\t' && ch !== '\n' && ch !== '\r') {
+        break;
+      }
+    }
+    if (removeStart < node.end) {
+      s.remove(removeStart, node.end);
+    }
+  }
+}
+
 function stripTsNode(node: bt.AstNode, s: MagicString): void {
   if (TS_REMOVABLE_DECL_TYPES.has(node.type)) {
     if (node.start != null && node.end != null) {
@@ -183,15 +240,8 @@ function stripTsNode(node: bt.AstNode, s: MagicString): void {
     if (ta.start != null && ta.end != null) s.remove(ta.start, ta.end);
   }
 
-  if (node.type === 'TSAsExpression' || node.type === 'TSSatisfiesExpression') {
-    const expr = (node as bt.AstTsWrapper).expression;
-    if (expr.end != null && node.end != null) s.remove(expr.end, node.end);
-  } else if (node.type === 'TSNonNullExpression') {
-    const expr = (node as bt.AstTsWrapper).expression;
-    if (expr.end != null && node.end != null) s.remove(expr.end, node.end);
-  } else if (node.type === 'TSTypeAssertion') {
-    const expr = (node as bt.AstTsWrapper).expression;
-    if (node.start != null && expr.start != null) s.remove(node.start, expr.start);
+  if (TS_STRIP_WRAPPER_TYPES.has(node.type)) {
+    stripTsWrapperRanges(node, (node as bt.AstTsWrapper).expression, s);
   }
 
   for (const key of Object.keys(anyNode)) {
@@ -276,6 +326,7 @@ export function analyzeScript(
   const s = new MagicString(scriptContent);
   const removedStmtRanges: Array<[number, number]> = [];
   const handledCallTypeArgs = new Set<bt.AstNode>();
+  const handledMacroCalls = new Set<bt.AstNode>();
   const propsRestNames = new Set<string>();
 
   // Pass 1: Collect top-level imports, strip type declarations, and register reactive bindings
@@ -395,11 +446,45 @@ export function analyzeScript(
       const varDecl = stmt as bt.AstVariableDeclaration;
       for (const decl of varDecl.declarations) {
         const init = decl.init;
+        if (init && init.type === 'Identifier' && decl.id.type === 'Identifier') {
+          const id = decl.id as bt.AstIdentifier;
+          const targetBinding = bindings.get((init as bt.AstIdentifier).name);
+          bindings.set(id.name, {
+            name: id.name,
+            kind: targetBinding?.kind === 'reactive-object' ? 'reactive-object' : 'local',
+          });
+          continue;
+        }
         if (
           !init ||
           init.type !== 'CallExpression' ||
           (init as bt.AstCallExpression).callee.type !== 'Identifier'
         ) {
+          if (
+            init &&
+            init.type === 'CallExpression' &&
+            decl.id.type === 'Identifier' &&
+            ((init as bt.AstCallExpression).callee.type === 'MemberExpression' ||
+              (init as bt.AstCallExpression).callee.type === 'OptionalMemberExpression')
+          ) {
+            const member = (init as bt.AstCallExpression).callee as bt.AstMemberExpression;
+            const propName =
+              !member.computed && member.property.type === 'Identifier'
+                ? (member.property as bt.AstIdentifier).name
+                : null;
+            if (
+              propName === 'reactive' ||
+              propName === 'spring' ||
+              propName === 'tweened' ||
+              propName === 'signal' ||
+              propName === 'computed' ||
+              propName === 'createResource'
+            ) {
+              const id = decl.id as bt.AstIdentifier;
+              bindings.set(id.name, { name: id.name, kind: 'reactive-object' });
+              continue;
+            }
+          }
           if (decl.id.type === 'Identifier') {
             const id = decl.id as bt.AstIdentifier;
             bindings.set(id.name, { name: id.name, kind: 'local' });
@@ -410,7 +495,24 @@ export function analyzeScript(
         const call = init as bt.AstCallExpression;
         const calleeName = (call.callee as bt.AstIdentifier).name;
 
+        if ((calleeName === 'state' || calleeName === 'derive') && decl.id.type !== 'Identifier') {
+          handledMacroCalls.add(call);
+          if (!importedNames.has(calleeName)) {
+            const startOff = baseOffset + (decl.start ?? 0);
+            const endOff = baseOffset + (decl.end ?? (decl.start ?? 0) + 1);
+            diagnostics.push({
+              code: 'SEA302',
+              severity: 'error',
+              message: `Cannot destructure ${calleeName}() declaration; bind it to a single identifier (e.g. \`let value = ${calleeName}(...)\`).`,
+              file: filename,
+              span: lineMap.spanAt(startOff, endOff),
+            });
+          }
+          continue;
+        }
+
         if (calleeName === 'state' && decl.id.type === 'Identifier') {
+          handledMacroCalls.add(call);
           const name = (decl.id as bt.AstIdentifier).name;
           bindings.set(name, { name, kind: 'state' });
           usedReactivityHelpers.add('signal');
@@ -458,6 +560,7 @@ export function analyzeScript(
         }
 
         if (calleeName === 'derive' && decl.id.type === 'Identifier') {
+          handledMacroCalls.add(call);
           const name = (decl.id as bt.AstIdentifier).name;
           bindings.set(name, { name, kind: 'derive' });
           usedReactivityHelpers.add('computed');
@@ -469,6 +572,7 @@ export function analyzeScript(
         }
 
         if (calleeName === 'props') {
+          handledMacroCalls.add(call);
           const bindableInits: string[] = [];
           if (decl.id.type === 'ObjectPattern') {
             const objPat = decl.id as bt.AstObjectPattern;
@@ -579,7 +683,31 @@ export function analyzeScript(
           continue;
         }
 
-        if (calleeName === 'reactive' && decl.id.type === 'Identifier') {
+        if (calleeName === 'reactive' && decl.id.type !== 'Identifier') {
+          if (!importedNames.has('reactive')) {
+            const startOff = baseOffset + (decl.start ?? 0);
+            const endOff = baseOffset + (decl.end ?? (decl.start ?? 0) + 1);
+            diagnostics.push({
+              code: 'SEA303',
+              severity: 'warning',
+              message:
+                'Destructuring a reactive() store breaks fine-grained tracking; read properties on the store object inside expressions instead.',
+              file: filename,
+              span: lineMap.spanAt(startOff, endOff),
+            });
+          }
+          continue;
+        }
+
+        if (
+          (calleeName === 'reactive' ||
+            calleeName === 'spring' ||
+            calleeName === 'tweened' ||
+            calleeName === 'signal' ||
+            calleeName === 'computed' ||
+            calleeName === 'createResource') &&
+          decl.id.type === 'Identifier'
+        ) {
           const id = decl.id as bt.AstIdentifier;
           bindings.set(id.name, { name: id.name, kind: 'reactive-object' });
           continue;
@@ -631,11 +759,7 @@ export function analyzeScript(
 
     if (TS_STRIP_WRAPPER_TYPES.has(node.type)) {
       const expr = (node as bt.AstTsWrapper).expression;
-      if (node.type === 'TSTypeAssertion') {
-        if (node.start != null && expr.start != null) s.remove(node.start, expr.start);
-      } else if (expr.end != null && node.end != null) {
-        s.remove(expr.end, node.end);
-      }
+      stripTsWrapperRanges(node, expr, s);
       rewriteNode(expr, parent, parentKey, shadowed);
       return;
     }
@@ -650,6 +774,19 @@ export function analyzeScript(
         } else if (name === 'context' && callee.start != null && callee.end != null) {
           usedRuntimeHelpers.add('context');
           s.overwrite(callee.start, callee.end, '$$context');
+        } else if (
+          !handledMacroCalls.has(node) &&
+          !importedNames.has(name) &&
+          (name === 'state' || name === 'derive' || name === 'props')
+        ) {
+          const offset = baseOffset + (node.start ?? 0);
+          diagnostics.push({
+            code: 'SEA304',
+            severity: 'error',
+            message: `Sea macro "${name}()" must be declared at the top level of <script> as a variable declaration.`,
+            file: filename,
+            span: lineMap.spanAt(offset, offset + name.length),
+          });
         }
       }
     }
@@ -683,8 +820,14 @@ export function analyzeScript(
         ) {
           rewriteNode(assign.right, assign, 'right', shadowed);
           if (assign.operator === '=') {
-            s.overwrite(assign.start, assign.right.start, `${targetName}.set(`);
-            s.appendRight(assign.right.end, ')');
+            if (isSimpleLiteralNode(assign.right)) {
+              s.overwrite(assign.start, assign.right.start, `${targetName}.set(`);
+              s.appendRight(assign.right.end, ')');
+            } else {
+              usedReactivityHelpers.add('reactive');
+              s.overwrite(assign.start, assign.right.start, `${targetName}.set($$reactive(`);
+              s.appendRight(assign.right.end, '))');
+            }
           } else {
             const binOp = assign.operator.slice(0, -1);
             s.overwrite(assign.start, assign.right.start, `${targetName}.update(($v) => $v ${binOp} (`);
@@ -902,6 +1045,8 @@ export function analyzeScript(
           if (!shadowed.has(callee.name) && topLevelFunctions.has(callee.name)) {
             calledFns.add(callee.name);
           }
+        } else if (isZeroArgStoreGetCall(call)) {
+          fnReactiveBindings.add('__store_get__');
         }
       }
       let childShadowed = shadowed;
@@ -1026,6 +1171,19 @@ function isReactiveObjectAccess(
   return false;
 }
 
+function isZeroArgStoreGetCall(call: bt.AstCallExpression): boolean {
+  if (call.arguments.length !== 0) return false;
+  if (call.callee.type !== 'MemberExpression' && call.callee.type !== 'OptionalMemberExpression') {
+    return false;
+  }
+  const member = call.callee as bt.AstMemberExpression;
+  return (
+    !member.computed &&
+    member.property.type === 'Identifier' &&
+    (member.property as bt.AstIdentifier).name === 'get'
+  );
+}
+
 export interface TemplateLocalBinding {
   runtimeName: string;
   isReactive: boolean;
@@ -1091,11 +1249,7 @@ export function rewriteTemplateExpression(
     }
     if (TS_STRIP_WRAPPER_TYPES.has(node.type)) {
       const inner = (node as bt.AstTsWrapper).expression;
-      if (node.type === 'TSTypeAssertion') {
-        if (node.start != null && inner.start != null) s.remove(node.start, inner.start);
-      } else if (inner.end != null && node.end != null) {
-        s.remove(inner.end, node.end);
-      }
+      stripTsWrapperRanges(node, inner, s);
       visit(inner, parent, parentKey, shadowed);
       return;
     }
@@ -1107,6 +1261,12 @@ export function rewriteTemplateExpression(
         if (!shadowed.has(callee.name) && reactiveCallables?.has(callee.name)) {
           hasReactiveRead = true;
           deps.add(callee.name);
+        }
+      } else if (isZeroArgStoreGetCall(call)) {
+        hasReactiveRead = true;
+        const obj = (call.callee as bt.AstMemberExpression).object;
+        if (obj.type === 'Identifier') {
+          deps.add((obj as bt.AstIdentifier).name);
         }
       }
     }

@@ -1,9 +1,12 @@
 import { compile, parseSfc, type ParsedSfc } from '@sea/compiler';
 import { formatSea } from 'prettier-plugin-sea';
+import { getCodeActionsForRange, getQuickFixDiagnostics } from './code-actions';
 import { detectTemplateCursorContext, getCompletionsForPosition } from './completions';
 import { getHoverForPosition } from './hover';
 import { SeaTypeScriptBridge } from './ts-bridge';
 import {
+  type CodeAction,
+  type CodeActionContext,
   type CompletionList,
   type Diagnostic,
   DiagnosticSeverity,
@@ -105,6 +108,14 @@ export class SeaLanguageService {
       });
     }
 
+    try {
+      for (const qfDiag of getQuickFixDiagnostics(doc.text)) {
+        diagnostics.push(qfDiag);
+      }
+    } catch {
+      // Ignore resilient quick-fix scan failures
+    }
+
     if (this.tsBridge) {
       const tsDiags = this.tsBridge.getDiagnostics(uri);
       for (const td of tsDiags) {
@@ -113,6 +124,31 @@ export class SeaLanguageService {
     }
 
     return diagnostics;
+  }
+
+  public getCodeActions(
+    uri: string,
+    range: Range,
+    context?: CodeActionContext
+  ): CodeAction[] {
+    const doc = this.documents.get(uri);
+    if (!doc) return [];
+
+    // Ensure compiler & quick-fix diagnostics are available even if client sends context.diagnostics = []
+    const serviceDiags = this.getDiagnostics(uri);
+    const contextDiags = context?.diagnostics ?? [];
+    const seen = new Set<string>();
+    const combined: Diagnostic[] = [];
+
+    for (const d of [...contextDiags, ...serviceDiags]) {
+      const key = `${d.code ?? ''}:${d.range.start.line}:${d.range.start.character}:${d.range.end.line}:${d.range.end.character}:${d.message}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(d);
+      }
+    }
+
+    return getCodeActionsForRange(uri, doc.text, range, context, combined);
   }
 
   public getCompletions(uri: string, position: Position): CompletionList {

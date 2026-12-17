@@ -6,6 +6,8 @@ Standalone example applications demonstrating Sea's compiler-first reactivity, `
 | :--- | :--- | :--- |
 | **Reactive Counter (SPA)** | `state()`, `derive()`, `effect()`, scoped CSS, `<template>` bindings | [`examples/counter`](./counter) |
 | **Fullstack Todos (SeaKit SSR)** | `src/pages/`, `.server.ts` loader, `<Form>` progressive actions, `depends()` / `invalidate()` | [`examples/fullstack-todos`](./fullstack-todos) |
+| **Fullstack SaaS Workspace (Production)** | `@sea-fr/kit/auth` (AES-256-GCM sessions, CSRF, RBAC `requireRole`), `@sea-fr/forms` (Standard Schema v1, `field.input`), `@sea-fr/i18n` (bilingual EN/ID, currency/date), per-route ISR invalidation, relational SQLite DB (`node:sqlite`) | [`examples/fullstack-saas-workspace`](./fullstack-saas-workspace) |
+| **Multilingual SSG Docs Portal** | `@sea-fr/kit/adapter-static` (`prerender = true`), sitemap.xml, robots.txt, precompression (.gz/.br), Markdown content negotiation, `@sea-fr/forms` inquiry, `@sea-fr/i18n`, and SQLite lead ledger | [`examples/ssg-docs-portal`](./ssg-docs-portal) |
 
 ## Running Examples Locally
 

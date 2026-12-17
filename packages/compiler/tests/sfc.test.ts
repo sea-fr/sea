@@ -50,4 +50,55 @@ describe('SFC block extractor', () => {
     expect(map.positionAt(4)).toEqual({ line: 2, column: 1, offset: 4 });
     expect(map.positionAt(9)).toEqual({ line: 3, column: 2, offset: 9 });
   });
+
+  it('handles regex literals, nested template literals, division, and TS non-null assertions without false SEA103', () => {
+    const src = `
+<script lang="ts">
+  const quotesRe = /['"\`]/g;
+  const scriptRe = /<\\/script>/i;
+  const charClassRe = /[/'"]/g;
+  const slashInCommentRe = /\\/\\/ 'not a comment/;
+  const afterReturn = () => {
+    return /['"\`]/;
+  };
+  function testBranch(cond: boolean, val: number | null) {
+    if (cond) /['"]/.test('a');
+    const ratio = val! / 2;
+    const obj = { return: 10 };
+    const divA = obj.return / 2;
+    const divB = (divA as number) / 2;
+    const arr = [10];
+    let idx = 0;
+    const divC = arr[0]! / 2 + idx++ / 2;
+    const s = "</script>";
+    const nested = \`outer \${cond ? \`inner \${divB > 0 ? "'" : '"'}</script>\` : /['"\`]/} /* \` */ \${/* \` */ 1} \${// '\n2}\`;
+    return { quotesRe, scriptRe, charClassRe, slashInCommentRe, afterReturn, ratio, divC, s, nested };
+  }
+</script>
+
+<template whitespace="collapse">
+  <div>{testBranch(true, 4).s}</div>
+</template>
+
+<style>
+  .bg { background: url(https://example.com/a.png); }
+  .note::before { content: "</style>"; }
+</style>
+`;
+    const sfc = parseSfc(src, 'ComplexTokens.sea');
+    expect(sfc.diagnostics).toEqual([]);
+    expect(sfc.script?.content).toContain("const quotesRe = /['\"`]/g;");
+    expect(sfc.script?.content).toContain('const scriptRe = /<\\/script>/i;');
+    expect(sfc.template?.attrs.whitespace).toBe('collapse');
+    expect(sfc.styles).toHaveLength(1);
+    expect(sfc.styles[0]?.content).toContain('https://example.com/a.png');
+  });
+
+  it('still reports SEA103 for genuinely unclosed <script> or unclosed template interpolation', () => {
+    const unclosedScript = parseSfc('<script>const a = /ok/;', 'MissingClose.sea');
+    expect(unclosedScript.diagnostics[0]?.code).toBe('SEA103');
+
+    const unclosedInterp = parseSfc('<script>const s = `hi ${x;</script>', 'UnclosedInterp.sea');
+    expect(unclosedInterp.diagnostics[0]?.code).toBe('SEA103');
+  });
 });

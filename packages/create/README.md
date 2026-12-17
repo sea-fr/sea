@@ -15,11 +15,12 @@ npx @sea-fr/create my-app
 # Non-interactive template selection
 npm create sea@latest ops-panel -- --template spa-dashboard --yes
 npm create sea@latest saas-app -- --template fullstack-auth-db --yes
+npm create sea@latest prod-app -- --production --yes
 ```
 
 ## Options
 
-Forwards all `sea create` flags (`--mode spa|fullstack`, `--template <id>`, `--tailwind`, `--dashboard`, `--auth-db`, `--scope <scope>`, `-y/--yes`), defaulting `--scope` to `@sea-fr`.
+Forwards all `sea create` flags (`--mode spa|fullstack`, `--template <id>`, `--production`, `--tailwind`, `--dashboard`, `--auth-db`, `--scope <scope>`, `-y/--yes`), defaulting `--scope` to `@sea-fr`.
 
 ## Repository
 

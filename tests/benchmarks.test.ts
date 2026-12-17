@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import http from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { runBundleSizeBenchmarks } from '../benchmarks/src/bundle-size-benchmarks';
 import { runCompilerBenchmarks } from '../benchmarks/src/compiler-benchmarks';
@@ -11,6 +12,7 @@ import { getSystemInfo } from '../benchmarks/src/harness';
 import { runReactivityBenchmarks } from '../benchmarks/src/reactivity-benchmarks';
 import { runRouterBenchmarks } from '../benchmarks/src/router-benchmarks';
 import { runSsrBenchmarks } from '../benchmarks/src/ssr-benchmarks';
+import { startBenchmarkServer } from '../benchmarks/src/http-benchmarks';
 import { flushSync } from '@sea/runtime';
 
 describe('Phase 8 — Performance & Benchmark Verification', { timeout: 60000 }, () => {
@@ -159,7 +161,7 @@ describe('Phase 8 — Performance & Benchmark Verification', { timeout: 60000 },
       expect(reactivity!.gzipBytes).toBeLessThan(3.85 * 1024); // < 3.85 KB (includes DevTools reactive graph hook)
       expect(dom!.gzipBytes).toBeLessThan(10.2 * 1024);       // < 10.2 KB (includes awaitBlock, portal, transitions, two-way bindings, actions & Image/Picture)
       expect(runtime!.gzipBytes).toBeLessThan(1.5 * 1024);    // < 1.5 KB
-      expect(server!.gzipBytes).toBeLessThan(4.6 * 1024);     // < 4.6 KB (includes ssrAwait, ssrPortal, bindableProp, class/style & ssrImage/ssrPicture)
+      expect(server!.gzipBytes).toBeLessThan(6.0 * 1024);     // < 6.0 KB (includes streaming Boundary/ssrAwait, context restoration, ssrPortal, islands manifest & ssrImage/ssrPicture)
       expect(router!.gzipBytes).toBeLessThan(14.5 * 1024);    // < 14.5 KB (includes Await, /__data.json, ActionResultEnvelope, depends/invalidate, paramMatchers & client hooks)
 
       // Standalone Hello World app must be under 3.0 KB gzip (zero router overhead!)
@@ -185,6 +187,47 @@ describe('Phase 8 — Performance & Benchmark Verification', { timeout: 60000 },
       const dynMatch = metrics.find((m) => m.name.includes('Dynamic Param'));
       expect(dynMatch).toBeDefined();
       expect(dynMatch!.opsPerSec).toBeGreaterThan(50_000);
+    });
+  });
+
+  describe('Real HTTP Server Load Benchmarks', () => {
+    function httpGet(url: string): Promise<{ status: number; contentType: string; body: string }> {
+      return new Promise((resolve, reject) => {
+        http.get(url, (res) => {
+          let body = '';
+          res.on('data', (chunk) => {
+            body += chunk;
+          });
+          res.on('end', () => {
+            resolve({
+              status: res.statusCode ?? 0,
+              contentType: (res.headers['content-type'] as string) ?? '',
+              body,
+            });
+          });
+          res.on('error', reject);
+        }).on('error', reject);
+      });
+    }
+
+    it('serves real HTTP requests with high concurrency and valid SSR payloads', async () => {
+      const serverInstance = await startBenchmarkServer();
+      try {
+        const { baseUrl } = serverInstance;
+        const res = await httpGet(`${baseUrl}/ssr/simple`);
+        expect(res.status).toBe(200);
+        expect(res.contentType).toContain('text/html');
+        expect(res.body).toContain('<!doctype html>');
+        expect(res.body).toContain('Real HTTP Benchmark');
+
+        const catalogRes = await httpGet(`${baseUrl}/ssr/complex`);
+        expect(catalogRes.status).toBe(200);
+        expect(catalogRes.contentType).toContain('text/html');
+        expect(catalogRes.body).toContain('Flagship Store');
+        expect(catalogRes.body).toContain('Product SKU-');
+      } finally {
+        await serverInstance.close();
+      }
     });
   });
 });

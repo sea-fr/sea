@@ -150,6 +150,7 @@ export interface HttpErrorBody {
 }
 
 export class HttpError extends Error {
+  readonly __seaHttpError = true as const;
   readonly status: number;
   readonly body: HttpErrorBody;
 
@@ -168,6 +169,7 @@ export class HttpError extends Error {
 }
 
 export class Redirect {
+  readonly __seaRedirect = true as const;
   readonly status: number;
   readonly location: string;
 
@@ -178,6 +180,7 @@ export class Redirect {
 }
 
 export class ActionFailure<T = Record<string, unknown>> {
+  readonly __seaActionFailure = true as const;
   readonly status: number;
   readonly data: T;
 
@@ -188,7 +191,17 @@ export class ActionFailure<T = Record<string, unknown>> {
 }
 
 export function isHttpError(err: unknown, status?: number): err is HttpError {
-  if (!(err instanceof HttpError) && !(typeof err === 'object' && err !== null && (err as { name?: string }).name === 'HttpError' && 'status' in err && 'body' in err)) {
+  if (
+    !(err instanceof HttpError) &&
+    !(
+      typeof err === 'object' &&
+      err !== null &&
+      ((err as { __seaHttpError?: unknown }).__seaHttpError === true ||
+        (err as { name?: string }).name === 'HttpError') &&
+      'status' in err &&
+      'body' in err
+    )
+  ) {
     return false;
   }
   if (status !== undefined) {
@@ -202,7 +215,8 @@ export function isRedirect(err: unknown): err is Redirect {
     err instanceof Redirect ||
     (typeof err === 'object' &&
       err !== null &&
-      (err as { name?: string }).constructor?.name === 'Redirect' &&
+      ((err as { __seaRedirect?: unknown }).__seaRedirect === true ||
+        (err as { constructor?: { name?: string } }).constructor?.name === 'Redirect') &&
       typeof (err as { status?: unknown }).status === 'number' &&
       typeof (err as { location?: unknown }).location === 'string')
   );
@@ -215,7 +229,8 @@ export function isActionFailure<T = Record<string, unknown>>(
     val instanceof ActionFailure ||
     (typeof val === 'object' &&
       val !== null &&
-      (val as { constructor?: { name?: string } }).constructor?.name === 'ActionFailure' &&
+      ((val as { __seaActionFailure?: unknown }).__seaActionFailure === true ||
+        (val as { constructor?: { name?: string } }).constructor?.name === 'ActionFailure') &&
       typeof (val as { status?: unknown }).status === 'number' &&
       'data' in val)
   );

@@ -49,13 +49,24 @@ export function createHydrateHandle(start: Node, end: Node): HydrationHandle {
 export function isOpenMarker(node: Node | null): boolean {
   if (!node || node.nodeType !== 8) return false;
   const data = (node as Comment).data;
-  return data === '[' || data === '[!b' || data.startsWith('sea-defer:');
+  return (
+    data === '[' ||
+    data === '[!b' ||
+    data.startsWith('sea-defer:') ||
+    data.startsWith('sea-defer-done:') ||
+    data.startsWith('sea-boundary:')
+  );
 }
 
 export function isCloseMarker(node: Node | null): boolean {
   if (!node || node.nodeType !== 8) return false;
   const data = (node as Comment).data;
-  return data === ']' || data.startsWith('/sea-defer:');
+  return (
+    data === ']' ||
+    data.startsWith('/sea-defer:') ||
+    data.startsWith('/sea-defer-done:') ||
+    data.startsWith('/sea-boundary:')
+  );
 }
 
 export function findMatchingCloseMarker(openComment: Node): Comment | null {

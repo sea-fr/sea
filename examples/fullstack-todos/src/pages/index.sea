@@ -17,8 +17,21 @@
   <section class="todos">
     <h1>SeaKit Fullstack Todos</h1>
 
-    <Form method="post" action="?/add" invalidate="todos:list" on:submit={() => { draft = ''; }}>
-      <input name="title" type="text" placeholder="Add a task..." bind:value={draft} required />
+    <Form
+      method="post"
+      action="?/add"
+      invalidate="todos:list"
+      on:submit={() => {
+        draft = '';
+      }}
+    >
+      <input
+        name="title"
+        type="text"
+        placeholder="Add a task..."
+        bind:value={draft}
+        required
+      />
       <button type="submit">Add Todo</button>
     </Form>
 

@@ -126,6 +126,15 @@
       "@sea/devtools": [
         "./packages/devtools/src/index.ts"
       ],
+      "@sea/motion": [
+        "./packages/motion/src/index.ts"
+      ],
+      "@sea/forms": [
+        "./packages/forms/src/index.ts"
+      ],
+      "@sea/i18n": [
+        "./packages/i18n/src/index.ts"
+      ],
       "prettier-plugin-sea": [
         "./packages/prettier-plugin/src/index.ts"
       ]

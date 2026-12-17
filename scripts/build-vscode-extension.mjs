@@ -89,68 +89,180 @@ function pngChunk(type, data) {
   return Buffer.concat([lenBuf, crcInput, crcBuf]);
 }
 
+function cubicBezier(p0, p1, p2, p3, steps = 36) {
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const u = 1 - t;
+    const tt = t * t;
+    const uu = u * u;
+    const uuu = uu * u;
+    const ttt = tt * t;
+    pts.push({
+      x: uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x,
+      y: uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y,
+    });
+  }
+  return pts;
+}
+
+const upperWaveCurves = [
+  { p0: { x: 6.5, y: 14.5 }, p1: { x: 9.2, y: 10.1 }, p2: { x: 13.8, y: 8.4 }, p3: { x: 18.6, y: 9.8 } },
+  { p0: { x: 18.6, y: 9.8 }, p1: { x: 21.6, y: 10.7 }, p2: { x: 23.8, y: 11.4 }, p3: { x: 25.8, y: 10.4 } },
+  { p0: { x: 25.8, y: 10.4 }, p1: { x: 24.2, y: 14.6 }, p2: { x: 20.1, y: 16.5 }, p3: { x: 15.2, y: 15.1 } },
+  { p0: { x: 15.2, y: 15.1 }, p1: { x: 12.2, y: 14.2 }, p2: { x: 9.4, y: 14.3 }, p3: { x: 6.5, y: 14.5 } },
+];
+
+const upperPoly = [];
+for (const c of upperWaveCurves) {
+  const pts = cubicBezier(c.p0, c.p1, c.p2, c.p3, 36);
+  if (upperPoly.length > 0) pts.shift();
+  upperPoly.push(...pts);
+}
+
+const lowerWaveCurves = [
+  { p0: { x: 6.2, y: 21.4 }, p1: { x: 8.4, y: 17.6 }, p2: { x: 12.6, y: 16.2 }, p3: { x: 17.2, y: 17.6 } },
+  { p0: { x: 17.2, y: 17.6 }, p1: { x: 20.5, y: 18.6 }, p2: { x: 23.1, y: 18.2 }, p3: { x: 25.5, y: 16.8 } },
+  { p0: { x: 25.5, y: 16.8 }, p1: { x: 23.8, y: 21.4 }, p2: { x: 19.4, y: 23.6 }, p3: { x: 14.2, y: 22.1 } },
+  { p0: { x: 14.2, y: 22.1 }, p1: { x: 11.1, y: 21.2 }, p2: { x: 8.7, y: 21.2 }, p3: { x: 6.2, y: 21.4 } },
+];
+
+const lowerPoly = [];
+for (const c of lowerWaveCurves) {
+  const pts = cubicBezier(c.p0, c.p1, c.p2, c.p3, 36);
+  if (lowerPoly.length > 0) pts.shift();
+  lowerPoly.push(...pts);
+}
+
+function getBBox(poly) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const p of poly) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return { minX, maxX, minY, maxY };
+}
+
+const upperBBox = getBBox(upperPoly);
+const lowerBBox = getBBox(lowerPoly);
+
+function pointInPolygon(px, py, poly, bbox) {
+  if (px < bbox.minX || px > bbox.maxX || py < bbox.minY || py > bbox.maxY) return false;
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x, yi = poly[i].y;
+    const xj = poly[j].x, yj = poly[j].y;
+    const intersect = ((yi > py) !== (yj > py)) &&
+      (px < (xj - xi) * (py - yi) / (yj - yi) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
 /**
- * Generates a crisp 128x128 RGBA PNG emblem (dark ocean navy rounded badge + cyan wave curve)
- * so VS Code Marketplace (`sea-icon.png`) validates offline and without image tools.
+ * Generates a crisp, vector-accurate RGBA PNG emblem matching the official
+ * Sea brand logo in the website navbar (#071426 ocean badge, #22D3EE cyan stroke,
+ * #38BDF8 upper wave, #06B6D4 lower wave, and #A5F3FC glowing accent dot).
  */
 export function generateSeaIconPng(width = 128, height = 128) {
   const raw = Buffer.alloc(height * (1 + width * 4));
-  const halfW = (width - 1) / 2;
-  const halfH = (height - 1) / 2;
-  const cornerRadius = width * 0.22;
+  const SS = 4;
+  const totalSamples = SS * SS;
 
-  for (let y = 0; y < height; y++) {
-    const rowStart = y * (1 + width * 4);
-    raw[rowStart] = 0; // filter type 0
-    const ny = (y / (height - 1)) * 2 - 1;
+  for (let Y = 0; Y < height; Y++) {
+    const rowStart = Y * (1 + width * 4);
+    raw[rowStart] = 0; // PNG filter type 0
 
-    for (let x = 0; x < width; x++) {
-      const nx = (x / (width - 1)) * 2 - 1;
-      const dx = Math.max(Math.abs(x - halfW) - (halfW - cornerRadius), 0);
-      const dy = Math.max(Math.abs(y - halfH) - (halfH - cornerRadius), 0);
-      const edgeDist = Math.hypot(dx, dy) - cornerRadius;
+    for (let X = 0; X < width; X++) {
+      let rAcc = 0;
+      let gAcc = 0;
+      let bAcc = 0;
+      let aAcc = 0;
 
-      const idx = rowStart + 1 + x * 4;
-      if (edgeDist > 0.75) {
+      for (let sy = 0; sy < SS; sy++) {
+        for (let sx = 0; sx < SS; sx++) {
+          const x = (X + (sx + 0.5) / SS) * (32 / width);
+          const y = (Y + (sy + 0.5) / SS) * (32 / height);
+
+          // 1. Check rounded rectangle: center (16, 16), half-size 14.5, radius 8
+          const qx = Math.max(Math.abs(x - 16) - 6.5, 0);
+          const qy = Math.max(Math.abs(y - 16) - 6.5, 0);
+          const dCorner = Math.hypot(qx, qy) - 8;
+
+          // Stroke width = 1.25 centered on border -> half-width = 0.625
+          const strokeHalf = 0.625;
+          if (dCorner > strokeHalf) {
+            continue;
+          }
+
+          // A. Glowing Accent Circle: cx 24.2, cy 8.2, r 1.5 -> #A5F3FC (165, 243, 252)
+          const dCircle = Math.hypot(x - 24.2, y - 8.2) - 1.5;
+          if (dCircle <= 0) {
+            rAcc += 165;
+            gAcc += 243;
+            bAcc += 252;
+            aAcc += 1.0;
+            continue;
+          }
+
+          // B. Lower wave: #06B6D4 (6, 182, 212)
+          if (y >= 16.0 && pointInPolygon(x, y, lowerPoly, lowerBBox)) {
+            rAcc += 6;
+            gAcc += 182;
+            bAcc += 212;
+            aAcc += 1.0;
+            continue;
+          }
+
+          // C. Upper wave: #38BDF8 (56, 189, 248)
+          if (y <= 17.0 && pointInPolygon(x, y, upperPoly, upperBBox)) {
+            rAcc += 56;
+            gAcc += 189;
+            bAcc += 248;
+            aAcc += 1.0;
+            continue;
+          }
+
+          // D. Background and Stroke:
+          // Base background: #071426 (7, 20, 38)
+          // Stroke: #22D3EE (34, 211, 238) with opacity 0.4
+          if (dCorner <= -strokeHalf) {
+            // Pure inner fill (#071426)
+            rAcc += 7;
+            gAcc += 20;
+            bAcc += 38;
+            aAcc += 1.0;
+          } else if (dCorner <= 0) {
+            // Inner half of stroke: stroke blended at 0.4 over #071426
+            rAcc += 18;
+            gAcc += 96;
+            bAcc += 118;
+            aAcc += 1.0;
+          } else {
+            // Outer half of stroke: stroke at 0.4 over transparent canvas
+            rAcc += 34 * 0.4;
+            gAcc += 211 * 0.4;
+            bAcc += 238 * 0.4;
+            aAcc += 0.4;
+          }
+        }
+      }
+
+      const idx = rowStart + 1 + X * 4;
+      const avgAlpha = aAcc / totalSamples;
+      if (avgAlpha <= 0.001) {
         raw[idx] = 0;
         raw[idx + 1] = 0;
         raw[idx + 2] = 0;
         raw[idx + 3] = 0;
-        continue;
+      } else {
+        raw[idx] = Math.min(255, Math.round(rAcc / aAcc));
+        raw[idx + 1] = Math.min(255, Math.round(gAcc / aAcc));
+        raw[idx + 2] = Math.min(255, Math.round(bAcc / aAcc));
+        raw[idx + 3] = Math.min(255, Math.round(avgAlpha * 255));
       }
-
-      const alpha = edgeDist > -0.75 ? Math.round(255 * Math.max(0, Math.min(1, 0.75 - edgeDist))) : 255;
-
-      // Deep ocean navy gradient background
-      const t = (nx + 1) * 0.25 + (ny + 1) * 0.25;
-      let r = Math.round(9 + t * 10);
-      let g = Math.round(17 + t * 24);
-      let b = Math.round(30 + t * 38);
-
-      // Upper cyan crest wave + lower teal wave
-      const wave1 = Math.sin(nx * 2.8 - 0.3) * 0.16 - 0.12;
-      const wave2 = Math.sin(nx * 2.8 + 0.5) * 0.16 + 0.22;
-      const distWave1 = Math.abs(ny - wave1);
-      const distWave2 = Math.abs(ny - wave2);
-
-      if (Math.abs(nx) < 0.72) {
-        if (distWave1 < 0.095) {
-          const wAlpha = Math.min(1, (0.095 - distWave1) / 0.03);
-          r = Math.round(r * (1 - wAlpha) + 34 * wAlpha);
-          g = Math.round(g * (1 - wAlpha) + 211 * wAlpha);
-          b = Math.round(b * (1 - wAlpha) + 238 * wAlpha);
-        } else if (distWave2 < 0.085) {
-          const wAlpha = Math.min(1, (0.085 - distWave2) / 0.03);
-          r = Math.round(r * (1 - wAlpha) + 14 * wAlpha);
-          g = Math.round(g * (1 - wAlpha) + 165 * wAlpha);
-          b = Math.round(b * (1 - wAlpha) + 233 * wAlpha);
-        }
-      }
-
-      raw[idx] = r;
-      raw[idx + 1] = g;
-      raw[idx + 2] = b;
-      raw[idx + 3] = alpha;
     }
   }
 
@@ -488,10 +600,20 @@ export async function buildVscodeExtension(rawOpts = {}) {
   }
 
   const iconFile = path.join(extDir, 'images', 'sea-icon.png');
-  if (!fs.existsSync(iconFile)) {
-    fs.mkdirSync(path.dirname(iconFile), { recursive: true });
-    fs.writeFileSync(iconFile, generateSeaIconPng(128, 128));
-  }
+  fs.mkdirSync(path.dirname(iconFile), { recursive: true });
+  fs.writeFileSync(iconFile, generateSeaIconPng(128, 128));
+
+  const svgIconFile = path.join(extDir, 'images', 'sea-icon.svg');
+  fs.writeFileSync(
+    svgIconFile,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#071426" stroke="#22D3EE" stroke-opacity="0.4" stroke-width="1.25" />
+  <path d="M6.5 14.5C9.2 10.1 13.8 8.4 18.6 9.8C21.6 10.7 23.8 11.4 25.8 10.4C24.2 14.6 20.1 16.5 15.2 15.1C12.2 14.2 9.4 14.3 6.5 14.5Z" fill="#38BDF8" />
+  <path d="M6.2 21.4C8.4 17.6 12.6 16.2 17.2 17.6C20.5 18.6 23.1 18.2 25.5 16.8C23.8 21.4 19.4 23.6 14.2 22.1C11.1 21.2 8.7 21.2 6.2 21.4Z" fill="#06B6D4" />
+  <circle cx="24.2" cy="8.2" r="1.5" fill="#A5F3FC" />
+</svg>
+`
+  );
 
   // 2. Bundle self-contained VS Code extension + companion stdio LSP server with zero workspace:* deps
   const distDir = path.join(extDir, 'dist');

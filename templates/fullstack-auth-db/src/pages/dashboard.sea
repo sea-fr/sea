@@ -1,0 +1,100 @@
+<script lang="ts">
+  import { createForm } from '@sea-fr/forms';
+  import { Form, useActionData, useLoaderData } from '@sea-fr/router';
+  import { projectSchema } from '../lib/schemas';
+  import type { ActionData, PageData } from './$types';
+
+  const data = derive(() => useLoaderData<PageData>());
+  const form = derive(() => useActionData<ActionData & { message?: string }>());
+
+  const projectForm = createForm({
+    schema: projectSchema,
+    initialValues: { name: '' },
+    action: '?/createProject',
+    resetOnSuccess: true,
+  });
+
+  const nameField = projectForm.field<string>('name');
+</script>
+
+<template>
+  <section class="space-y-6">
+    <div class="flex items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold text-white">Protected Dashboard</h1>
+        <p class="text-sm text-slate-400">
+          Signed in as {data.user.email} &middot; role: {data.user.role}
+        </p>
+      </div>
+      <Form method="post" action="?/logout">
+        <button
+          type="submit"
+          class="rounded-lg border border-slate-700 hover:border-red-500 px-3 py-1.5 text-xs text-slate-200 cursor-pointer"
+        >
+          Sign Out
+        </button>
+      </Form>
+    </div>
+
+    {#if data.notice}
+      <p
+        class="rounded-lg border border-cyan-800 bg-cyan-950/40 px-3 py-2 text-xs text-cyan-200"
+      >
+        {data.notice}
+      </p>
+    {/if}
+
+    {#if form?.message}
+      <p class="text-xs text-red-400">{form.message}</p>
+    {/if}
+
+    <form
+      method="post"
+      action="?/createProject"
+      use:projectForm.enhance
+      class="flex flex-col gap-2 sm:flex-row"
+    >
+      <div class="flex-1 space-y-1">
+        <input
+          name="name"
+          use:nameField.input
+          placeholder="New project name..."
+          class="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+        />
+        {#if nameField.error()}
+          <p class="text-xs text-red-400">{nameField.error()}</p>
+        {/if}
+      </div>
+      <button
+        type="submit"
+        disabled={projectForm.isSubmitting()}
+        class="rounded-lg bg-cyan-500 hover:bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 cursor-pointer"
+      >
+        Create
+      </button>
+    </form>
+
+    <ul class="space-y-2">
+      {#each data.projects as item (item.id)}
+        <li
+          class="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/70 px-4 py-3 text-sm text-slate-200"
+        >
+          <span>{item.name}</span>
+          <Form method="post" action="?/deleteProject">
+            <input type="hidden" name="id" value={String(item.id)} />
+            <button
+              type="submit"
+              class="text-xs text-slate-400 hover:text-red-400 cursor-pointer"
+            >
+              Delete
+            </button>
+          </Form>
+        </li>
+      {:else}
+        <li class="text-sm text-slate-400">
+          No projects stored in Drizzle yet.
+        </li>
+      {/each}
+    </ul>
+  </section>
+</template>

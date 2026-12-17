@@ -58,7 +58,11 @@ export function attachDevSsrMiddleware(
         isDataJson ||
         method !== 'GET';
       const isDocumentNav =
-        method === 'GET' && accept.includes('text/html');
+        method === 'GET' &&
+        (accept.includes('text/html') ||
+          accept.includes('text/markdown') ||
+          accept.includes('text/x-markdown') ||
+          pathname.endsWith('.md'));
 
       if (!isApiReq && !isDocumentNav) {
         next();
@@ -70,9 +74,14 @@ export function attachDevSsrMiddleware(
         server.ssrLoadModule(VIRTUAL_SERVER_MANIFEST_ID),
       ]);
 
+      const seaConfig =
+        typeof kitMod.loadSeaConfig === 'function'
+          ? await kitMod.loadSeaConfig(server.config.root)
+          : undefined;
       const manifest = manifestMod.serverManifest ?? manifestMod.default;
       const handler = kitMod.createSeaHandler(manifest, {
         clientScript: '/src/main.ts',
+        contentNegotiation: seaConfig?.contentNegotiation,
       });
 
       const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost';

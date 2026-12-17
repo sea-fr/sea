@@ -174,6 +174,8 @@ export async function buildFullstackProject(
     '@sea/server',
     '@sea/router',
     '@sea/kit',
+    '@sea/forms',
+    '@sea/i18n',
     '@sea/types',
     '@sea-fr/shared',
     '@sea-fr/reactivity',
@@ -182,9 +184,12 @@ export async function buildFullstackProject(
     '@sea-fr/server',
     '@sea-fr/router',
     '@sea-fr/kit',
+    '@sea-fr/forms',
+    '@sea-fr/i18n',
     '@sea-fr/types',
   ];
   const isExternalSeaRuntime = (id: string): boolean =>
+    id.startsWith('node:') ||
     SSR_EXTERNAL_SEA_PKGS.some((pkg) => id === pkg || id.startsWith(`${pkg}/`));
 
   log('[sea build] Building server SSR manifest bundle...');
@@ -254,6 +259,7 @@ export async function buildFullstackProject(
     clientScript,
     clientStylesheets,
     csrfCheckOrigin: config.csrf.checkOrigin,
+    contentNegotiation: config.contentNegotiation,
   });
 
   log('[sea build] Running SSG prerender & link crawl pass...');
@@ -262,6 +268,7 @@ export async function buildFullstackProject(
     handler,
     outDir: prerenderedDir,
     config: config.prerender,
+    contentNegotiation: config.contentNegotiation,
   });
 
   const builder = createSeaBuilder({

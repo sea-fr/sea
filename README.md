@@ -101,32 +101,38 @@ All libraries live under [`packages/`](./packages) and publish to npm cleanly as
 
 | Package | Version | Description | Directory |
 | :--- | :---: | :--- | :--- |
-| [`@sea/runtime`](./packages/runtime) | `0.1.1` | Public component runtime, `mount`, `hydrate`, `Boundary`, `context` | `packages/runtime` |
-| [`@sea/reactivity`](./packages/reactivity) | `0.1.1` | Zero-DOM pull-push signal graph, `computed`, `effect`, `batch`, `optimistic` | `packages/reactivity` |
-| [`@sea/dom`](./packages/dom) | `0.1.1` | Direct DOM helpers, cached `<template>` cloning, keyed LIS diffing, block transitions (`crossfade`, `blur`, `draw`, `stagger`) | `packages/dom` |
-| [`@sea/icons`](./packages/icons) | `0.1.1` | Lightweight reactive SVG icons & official Lucide adapter (`@sea/icons/lucide`) | `packages/icons` |
-| [`@sea/compiler`](./packages/compiler) | `0.1.1` | `.sea` SFC parser, semantic analyzer, CSS scoper, `dom` & `ssr` codegen | `packages/compiler` |
-| [`@sea/server`](./packages/server) | `0.1.1` | Request-isolated SSR, HTML/URL escaping, streaming & hydration markers | `packages/server` |
-| [`@sea/router`](./packages/router) | `0.1.1` | Optional file-based & declarative router, View Transitions & `@sea/router/seo` | `packages/router` |
-| [`@sea/kit`](./packages/kit) | `0.1.1` | Fullstack SeaKit runtime, SSG prerender, edge middleware & platform adapters | `packages/kit` |
-| [`@sea/vite-plugin`](./packages/vite-plugin) | `0.1.1` | Vite integration, virtual CSS modules, HMR, image asset queries | `packages/vite-plugin` |
-| [`@sea/cli`](./packages/cli) | `0.1.1` | CLI (`sea create`, `dev`, `build`, `preview`, `check`, `sea-check`, `format`, `lint`) | `packages/cli` |
-| [`@sea/create`](./packages/create) | `0.1.1` | Project initializer meta-package (`@sea-fr/create` & `create-sea` for `npm create sea@latest`) | `packages/create` |
-| [`@sea/devtools`](./packages/devtools) | `0.1.1` | Signal graph DAG inspector, live state mutation, timeline ring-buffer & cycle diagnostics | `packages/devtools` |
-| [`@sea/testing`](./packages/testing) | `0.1.1` | Official test suite: `renderSea`, accessible queries, `userEvent`, `mockRouter` & SSR helpers | `packages/testing` |
-| [`@sea/interop`](./packages/interop) | `0.1.1` | Optional Web Components (`defineSeaElement`) & third-party adapters | `packages/interop` |
-| [`@sea/language-server`](./packages/language-server) | `0.1.1` | Standalone LSP 3.17 server (`sea-language-server`, `sea-lsp`) | `packages/language-server` |
-| [`prettier-plugin-sea`](./packages/prettier-plugin) | `0.1.1` | Official Prettier 3 formatter for `.sea` components | `packages/prettier-plugin` |
-| [`@sea/shared`](./packages/shared) | `0.1.1` | Shared HTML/SVG metadata, escapers, and compiler/runtime error types | `packages/shared` |
-| [`@sea/types`](./packages/types) | `0.1.1` | TypeScript helper contracts and ambient `.sea` declarations | `packages/types` |
+| [`@sea/runtime`](./packages/runtime) | `0.1.3` | Public component runtime, `mount`, `hydrate`, `Boundary`, `context` | `packages/runtime` |
+| [`@sea/reactivity`](./packages/reactivity) | `0.1.3` | **Frozen 1.0:** Zero-DOM pull-push signal graph, `computed`, `effect`, `batch`, `optimistic` | `packages/reactivity` |
+| [`@sea/dom`](./packages/dom) | `0.1.3` | **Frozen 1.0:** Direct DOM helpers, LIS diffing, `./transitions`, accessible `./actions` | `packages/dom` |
+| [`@sea/router`](./packages/router) | `0.1.3` | **Frozen 1.0:** File-based & declarative router, `./core`, `./discovery`, `./server`, `./seo`, `./enhance` | `packages/router` |
+| [`@sea/kit`](./packages/kit) | `0.1.3` | **Frozen 1.0:** Fullstack SeaKit runtime, HTTP cache/ISR, `./auth`, `./edge`, SSG & 8 adapters | `packages/kit` |
+| [`@sea/forms`](./packages/forms) | `0.1.3` | **Frozen 1.0:** Reactive form state, Standard Schema/Zod validation & server error mapping | `packages/forms` |
+| [`@sea/i18n`](./packages/i18n) | `0.1.3` | **Frozen 1.0:** Reactive translations, pluralization, cached `Intl` formatters & localized routes | `packages/i18n` |
+| [`@sea/motion`](./packages/motion) | `0.1.3` | Physics `spring`, `tweened` stores, and FLIP `use:layout` transitions | `packages/motion` |
+| [`@sea/icons`](./packages/icons) | `0.1.3` | Lightweight reactive SVG icons & official Lucide adapter (`@sea/icons/lucide`) | `packages/icons` |
+| [`@sea/compiler`](./packages/compiler) | `0.1.3` | `.sea` SFC parser, semantic analyzer, HTML5 invariants, CSS scoper, `dom` & `ssr` codegen | `packages/compiler` |
+| [`@sea/server`](./packages/server) | `0.1.3` | Request-isolated SSR, HTML/URL escaping, streaming & hydration markers | `packages/server` |
+| [`@sea/vite-plugin`](./packages/vite-plugin) | `0.1.3` | Vite integration, virtual CSS modules, HMR, image asset queries | `packages/vite-plugin` |
+| [`@sea/cli`](./packages/cli) | `0.1.3` | CLI (`sea create`, `dev`, `build`, `preview`, `check`, `sea-check`, `format`, `lint`) | `packages/cli` |
+| [`@sea/create`](./packages/create) | `0.1.3` | Project initializer meta-package (`@sea-fr/create` & `create-sea` for `npm create sea@latest`) | `packages/create` |
+| [`@sea/devtools`](./packages/devtools) | `0.1.3` | Signal graph DAG inspector, live state mutation, timeline ring-buffer & cycle diagnostics | `packages/devtools` |
+| [`@sea/testing`](./packages/testing) | `0.1.3` | Official test suite: `renderSea`, accessible queries, `userEvent`, `mockRouter` & SSR helpers | `packages/testing` |
+| [`@sea/interop`](./packages/interop) | `0.1.3` | Optional Web Components (`defineSeaElement`) & third-party adapters | `packages/interop` |
+| [`@sea/language-server`](./packages/language-server) | `0.1.3` | Standalone LSP 3.17 server (`sea-language-server`, `sea-lsp`) | `packages/language-server` |
+| [`prettier-plugin-sea`](./packages/prettier-plugin) | `0.1.3` | Official Prettier 3 formatter for `.sea` components | `packages/prettier-plugin` |
+| [`@sea/shared`](./packages/shared) | `0.1.3` | Shared HTML/SVG metadata, escapers, and compiler/runtime error types | `packages/shared` |
+| [`@sea/types`](./packages/types) | `0.1.3` | TypeScript helper contracts and ambient `.sea` declarations | `packages/types` |
 
-- **Examples:** [`examples/`](./examples) — standalone reactive SPA and fullstack SeaKit `.sea` demo apps.
+- **Examples:** [`examples/`](./examples) — standalone reactive SPA, SSG docs portal, and fullstack SeaKit `.sea` demo apps.
+- **Templates:** [`templates/`](./templates) — production starter presets wired with `@sea/kit`, `@sea/forms`, and `@sea/i18n`.
 - **VS Code Extension:** [`editors/vscode`](./editors/vscode) — syntax grammar, snippets, formatting, and LSP integration.
 
 ---
 
 ## Documentation
 
+- [API Stability & 1.0.0 Freeze Policy](./docs/architecture/STABILITY.md) & [Frozen API Contract (`api-freeze-1.0.json`)](./docs/architecture/api-freeze-1.0.json)
+- [1.0.0 Migration & Upgrade Guide](./docs/guides/MIGRATION_1_0.md)
 - [Technical Architecture & Specification](./docs/architecture/SPECIFICATION.md)
 - [Architecture Decision Records (ADRs)](./docs/architecture/ADR.md)
 - [Router Developer Guide](./docs/guides/ROUTER.md) & [Router Specification](./docs/architecture/ROUTER.md)
@@ -146,14 +152,14 @@ Requirements: **Node.js >= 20** (tested on Node 22) and `npm >= 10` (or `pnpm`).
 # Install dependencies & link workspace packages
 npm install
 
-# Build all 18 packages in topological dependency order
+# Build all 21 packages in topological dependency order
 npm run build:packages
 
 # Type-check and run the full test suite
 npm run lint
 npm test
 
-# Run the reproducible benchmark suite
+# Run the reproducible benchmark suite (micro-benchmarks + real HTTP load)
 npm run bench
 
 # Review PR code & security checks locally

@@ -1,6 +1,6 @@
 {
   "name": "@sea/language-server",
-  "version": "0.1.2",
+  "version": "1.0.0-rc.1",
   "description": "Language Server Protocol (LSP) for Sea Single-File Components (.sea), providing diagnostics, completions, hover, formatting, and document symbols.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -47,9 +47,9 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/compiler": "0.1.2",
-    "@sea/shared": "0.1.2",
-    "prettier-plugin-sea": "0.1.2"
+    "@sea/compiler": "1.0.0-rc.1",
+    "@sea/shared": "1.0.0-rc.1",
+    "prettier-plugin-sea": "1.0.0-rc.1"
   },
   "peerDependencies": {
     "prettier": "^3.0.0",

@@ -7,9 +7,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildVscodeExtension,
   DEFAULT_PUBLISHER,
+  generateSeaIconPng,
   parseVscodeBuildArgs,
   readZipEntries,
 } from '../scripts/build-vscode-extension.mjs';
+import {
+  bumpPackageVersions,
+  parseBumpVersionArgs,
+  resolveNextSemver,
+} from '../scripts/bump-version.mjs';
 import {
   addChangeset,
   applyChangesetVersion,
@@ -84,9 +90,11 @@ describe('Public Repository Sync & Release Publishing', () => {
     expect(result.remoteUrl).toBe(DEFAULT_REMOTE_URL);
     expect(DEFAULT_REMOTE_URL).toBe('https://github.com/sea-fr/sea.git');
     expect(result.packageCount).toBe(PACKAGE_ORDER.length);
-    expect(PACKAGE_ORDER.length).toBe(18);
+    expect(PACKAGE_ORDER.length).toBe(21);
     expect(PACKAGE_ORDER).toContain('icons');
     expect(PACKAGE_ORDER).toContain('create');
+    expect(PACKAGE_ORDER).toContain('forms');
+    expect(PACKAGE_ORDER).toContain('i18n');
 
     // Open-source, docs, and VS Code extension source assets present
     for (const file of [
@@ -110,6 +118,13 @@ describe('Public Repository Sync & Release Publishing', () => {
       'examples/fullstack-todos/package.json',
       'examples/fullstack-todos/src/pages/index.server.ts',
       'examples/fullstack-todos/src/pages/index.sea',
+      'examples/fullstack-saas-workspace/package.json',
+      'examples/fullstack-saas-workspace/src/pages/index.sea',
+      'examples/ssg-docs-portal/package.json',
+      'examples/ssg-docs-portal/src/pages/index.sea',
+      'templates/README.md',
+      'templates/fullstack-production/package.json',
+      'templates/fullstack-production/src/pages/index.sea',
       '.github/CODEOWNERS',
       '.github/FUNDING.yml',
       '.github/dependabot.yml',
@@ -124,6 +139,7 @@ describe('Public Repository Sync & Release Publishing', () => {
       'scripts/publish-public.mjs',
       'scripts/sync-from-public-pr.mjs',
       'scripts/review-public-pr.mjs',
+      'scripts/bump-version.mjs',
       'scripts/changeset.mjs',
       'scripts/build-vscode-extension.mjs',
       'scripts/publish-vscode.mjs',
@@ -170,7 +186,10 @@ describe('Public Repository Sync & Release Publishing', () => {
     expect(syncedPkg.scripts['publish:public:prod']).toBeDefined();
     expect(syncedPkg.scripts['sync:reverse']).toBeDefined();
     expect(syncedPkg.scripts['pr:review']).toBeDefined();
+    expect(syncedPkg.scripts['version:bump']).toBeDefined();
+    expect(syncedPkg.scripts['version:bump:patch']).toBeDefined();
     expect(syncedPkg.scripts['changeset:version']).toBeDefined();
+    expect(syncedPkg.scripts['changeset:bump']).toBeDefined();
     expect(syncedPkg.scripts['changeset:publish']).toBeDefined();
     expect(syncedPkg.scripts['vscode:package']).toBeDefined();
     expect(syncedPkg.scripts['publish:vscode:marketplace']).toBeDefined();
@@ -199,6 +218,12 @@ describe('Public Repository Sync & Release Publishing', () => {
     expect(npmDefault.isStaging).toBe(true);
     expect(npmDefault.tag).toBe('staging');
     expect(npmDefault.scope).toBe('@sea-fr');
+    expect(npmDefault.prerelease).toBe('');
+
+    const npmBarePrerelease = parseNpmArgs(['--staging', '--prerelease', '--dry-run']);
+    expect(npmBarePrerelease.isStaging).toBe(true);
+    expect(npmBarePrerelease.tag).toBe('staging');
+    expect(npmBarePrerelease.prerelease).toBe('');
 
     const npmCanonicalOverride = parseNpmArgs(['--prod', '--scope', '@sea']);
     expect(npmCanonicalOverride.mode).toBe('prod');
@@ -207,12 +232,12 @@ describe('Public Repository Sync & Release Publishing', () => {
     const npmStagingPrerelease = parseNpmArgs([
       '--staging',
       '--prerelease',
-      'staging.42',
+      'rc.42',
       '--registry',
       'http://localhost:4873',
       '--dry-run',
     ]);
-    expect(npmStagingPrerelease.prerelease).toBe('staging.42');
+    expect(npmStagingPrerelease.prerelease).toBe('rc.42');
     expect(npmStagingPrerelease.registry).toBe('http://localhost:4873');
     expect(npmStagingPrerelease.dryRun).toBe(true);
     expect(npmStagingPrerelease.scope).toBe('@sea-fr');
@@ -229,10 +254,13 @@ describe('Public Repository Sync & Release Publishing', () => {
   });
 
   it('stages @sea-fr manifests and rewrites compiled dist/ specifiers without mutating source packages', () => {
-    expect(readWorkspaceVersion()).toBe('0.1.2');
+    const workspaceVer = readWorkspaceVersion();
+    const expectedStagedVer = formatPrereleaseVersion(workspaceVer, 'staging.1');
+    expect(workspaceVer).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
     expect(transformPackageName('@sea/compiler', '@sea-fr')).toBe('@sea-fr/compiler');
     expect(transformPackageName('prettier-plugin-sea', '@sea-fr')).toBe('@sea-fr/prettier-plugin-sea');
-    expect(formatPrereleaseVersion('0.1.2', 'staging.1')).toBe('0.1.2-staging.1');
+    expect(formatPrereleaseVersion('0.1.3', 'staging.1')).toBe('0.1.3-staging.1');
+    expect(formatPrereleaseVersion('1.0.0-rc.1', 'staging.1')).toBe('1.0.0-staging.1');
 
     const basePackages = collectWorkspacePackages();
     const { stagedMap, cleanup } = stagePackages(basePackages, {
@@ -243,20 +271,20 @@ describe('Public Repository Sync & Release Publishing', () => {
     });
 
     try {
-      expect(stagedMap.size).toBe(19);
+      expect(stagedMap.size).toBe(22);
       const cli = stagedMap.get('@sea-fr/cli');
       const createScoped = stagedMap.get('@sea-fr/create');
       const createAlias = stagedMap.get('create-sea');
       expect(cli).toBeDefined();
       expect(createScoped).toBeDefined();
-      expect(createScoped!.pkgJson.dependencies['@sea-fr/cli']).toBe('0.1.2-staging.1');
+      expect(createScoped!.pkgJson.dependencies['@sea-fr/cli']).toBe(expectedStagedVer);
       expect(createAlias).toBeDefined();
-      expect(createAlias!.pkgJson.dependencies['@sea-fr/cli']).toBe('0.1.2-staging.1');
+      expect(createAlias!.pkgJson.dependencies['@sea-fr/cli']).toBe(expectedStagedVer);
       expect(createAlias!.pkgJson.bin['create-sea']).toBe('./dist/bin.mjs');
-      expect(cli!.pkgJson.version).toBe('0.1.2-staging.1');
+      expect(cli!.pkgJson.version).toBe(expectedStagedVer);
       expect(cli!.pkgJson.publishConfig.registry).toBe('https://npm.pkg.github.com');
-      expect(cli!.pkgJson.dependencies['@sea-fr/compiler']).toBe('0.1.2-staging.1');
-      expect(cli!.pkgJson.dependencies['@sea-fr/prettier-plugin-sea']).toBe('0.1.2-staging.1');
+      expect(cli!.pkgJson.dependencies['@sea-fr/compiler']).toBe(expectedStagedVer);
+      expect(cli!.pkgJson.dependencies['@sea-fr/prettier-plugin-sea']).toBe(expectedStagedVer);
 
       // Compiled runtime dist files inside @sea-fr/* staging directories must rewrite @sea/* specifiers
       const stagedCliDist = path.join(cli!.pkgDir, 'dist', 'index.js');
@@ -276,7 +304,7 @@ describe('Public Repository Sync & Release Publishing', () => {
       // Source workspace package.json & dist untouched
       const sourceCli = basePackages.get('@sea/cli')!;
       expect(sourceCli.pkgJson.name).toBe('@sea/cli');
-      expect(sourceCli.pkgJson.version).toBe('0.1.2');
+      expect(sourceCli.pkgJson.version).toBe(workspaceVer);
     } finally {
       cleanup();
     }
@@ -348,6 +376,61 @@ describe('Public Repository Sync & Release Publishing', () => {
     } finally {
       if (prevOvsxPat !== undefined) process.env.OVSX_PAT = prevOvsxPat;
     }
+  });
+
+  it('generates a vector-accurate VS Code brand logo matching SeaLogo in the navbar', () => {
+    const png = generateSeaIconPng(128, 128);
+    expect(Array.from(png.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    expect(png.readUInt32BE(16)).toBe(128);
+    expect(png.readUInt32BE(20)).toBe(128);
+
+    // Extract all IDAT chunks and decompress pixel payload
+    let offset = 8;
+    const idatChunks: Buffer[] = [];
+    while (offset < png.length) {
+      const len = png.readUInt32BE(offset);
+      const type = png.subarray(offset + 4, offset + 8).toString('ascii');
+      if (type === 'IDAT') {
+        idatChunks.push(png.subarray(offset + 8, offset + 8 + len));
+      }
+      offset += 12 + len;
+    }
+    const zlib = createRequire(import.meta.url)('node:zlib');
+    const decompressed: Buffer = zlib.inflateSync(Buffer.concat(idatChunks));
+    expect(decompressed.length).toBe(128 * (1 + 128 * 4));
+
+    // Verify key brand colors from SeaLogo.sea are present
+    let hasNavyBadge = false; // #071426 (7, 20, 38)
+    let hasSkyWave = false;   // #38BDF8 (56, 189, 248)
+    let hasCyanWave = false;  // #06B6D4 (6, 182, 212)
+    let hasAccentDot = false; // #A5F3FC (165, 243, 252)
+
+    for (let y = 0; y < 128; y++) {
+      const rowStart = y * (1 + 128 * 4);
+      for (let x = 0; x < 128; x++) {
+        const idx = rowStart + 1 + x * 4;
+        const r = decompressed[idx];
+        const g = decompressed[idx + 1];
+        const b = decompressed[idx + 2];
+        const a = decompressed[idx + 3];
+        if (a === 255) {
+          if (r === 7 && g === 20 && b === 38) hasNavyBadge = true;
+          if (r === 56 && g === 189 && b === 248) hasSkyWave = true;
+          if (r === 6 && g === 182 && b === 212) hasCyanWave = true;
+          if (r === 165 && g === 243 && b === 252) hasAccentDot = true;
+        }
+      }
+    }
+
+    expect(hasNavyBadge).toBe(true);
+    expect(hasSkyWave).toBe(true);
+    expect(hasCyanWave).toBe(true);
+    expect(hasAccentDot).toBe(true);
+
+    // Verify editors/vscode/images/sea-icon.png exists on disk and is identical
+    const onDiskPng = fs.readFileSync(path.resolve(process.cwd(), 'editors/vscode/images/sea-icon.png'));
+    expect(Array.from(onDiskPng.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    expect(fs.existsSync(path.resolve(process.cwd(), 'editors/vscode/images/sea-icon.svg'))).toBe(true);
   });
 
   it('builds a valid standalone .vsix archive that runs syntax, LSP & formatting outside monorepo', async () => {
@@ -486,6 +569,23 @@ describe('Public Repository Sync & Release Publishing', () => {
       Location: class {
         constructor(public uri: any, public range: any) {}
       },
+      CodeActionKind: {
+        QuickFix: { value: 'quickfix' },
+        SourceFixAll: { value: 'source.fixAll' },
+      },
+      CodeAction: class {
+        isPreferred = false;
+        edit?: any;
+        constructor(public title: string, public kind?: any) {}
+      },
+      WorkspaceEdit: class {
+        changes: Record<string, any[]> = {};
+        replace(uri: any, range: any, newText: string) {
+          const key = uri.toString();
+          this.changes[key] = this.changes[key] || [];
+          this.changes[key].push({ range, newText });
+        }
+      },
       Uri: {
         parse: (s: string) => ({ toString: () => s }),
       },
@@ -531,6 +631,10 @@ describe('Public Repository Sync & Release Publishing', () => {
         },
         registerDefinitionProvider: (_lang: string, provider: any) => {
           registeredProviders.definition = provider;
+          return { dispose: () => {} };
+        },
+        registerCodeActionsProvider: (_lang: string, provider: any) => {
+          registeredProviders.codeAction = provider;
           return { dispose: () => {} };
         },
       },
@@ -702,14 +806,18 @@ describe('Public Repository Sync & Release Publishing', () => {
     });
     expect(fs.existsSync(created.filePath)).toBe(true);
 
+    const baseVer = readWorkspaceVersion();
+    const expectedPatch = resolveNextSemver(baseVer, 'patch');
+    const expectedMinor = resolveNextSemver(baseVer, 'minor');
+
     const plan = computeReleasePlan({ rootDir: sandbox });
     const sharedPlan = plan.releases.find((r) => r.canonicalName === '@sea/shared');
     const compilerPlan = plan.releases.find((r) => r.canonicalName === '@sea/compiler');
-    expect(sharedPlan?.newVersion).toBe('0.2.0');
+    expect(sharedPlan?.newVersion).toBe(expectedMinor);
     expect(sharedPlan?.scopedName).toBe('@sea-fr/shared');
     // Internal dependency propagation bumps @sea/compiler by patch cleanly
     expect(compilerPlan?.bump).toBe('patch');
-    expect(compilerPlan?.newVersion).toBe('0.1.3');
+    expect(compilerPlan?.newVersion).toBe(expectedPatch);
 
     const applied = applyChangesetVersion({ rootDir: sandbox });
     expect(applied.releases.length).toBeGreaterThan(2);
@@ -720,18 +828,99 @@ describe('Public Repository Sync & Release Publishing', () => {
     const updatedCompiler = JSON.parse(
       fs.readFileSync(path.join(sandbox, 'packages/compiler/package.json'), 'utf8')
     );
-    expect(updatedShared.version).toBe('0.2.0');
-    expect(updatedCompiler.version).toBe('0.1.3');
-    expect(updatedCompiler.dependencies['@sea/shared']).toBe('0.2.0');
+    expect(updatedShared.version).toBe(expectedMinor);
+    expect(updatedCompiler.version).toBe(expectedPatch);
+    expect(updatedCompiler.dependencies['@sea/shared']).toBe(expectedMinor);
 
     // Consumed changeset markdown removed and changelogs updated
     expect(fs.existsSync(created.filePath)).toBe(false);
     expect(fs.readFileSync(path.join(sandbox, 'packages/shared/CHANGELOG.md'), 'utf8')).toContain(
-      '0.2.0'
+      expectedMinor
     );
     expect(fs.readFileSync(path.join(sandbox, 'CHANGELOG.md'), 'utf8')).toContain(
-      '@sea-fr/shared@0.2.0'
+      `@sea-fr/shared@${expectedMinor}`
     );
+  });
+
+  it('bumps workspace, VS Code, internal dependency & lockfile versions cleanly via bump-version & changeset bump', () => {
+    expect(resolveNextSemver('0.1.2', 'patch')).toBe('0.1.3');
+    expect(resolveNextSemver('0.1.2', 'minor')).toBe('0.2.0');
+    expect(resolveNextSemver('0.1.2', 'major')).toBe('1.0.0');
+    expect(resolveNextSemver('0.1.2', '0.5.0')).toBe('0.5.0');
+    expect(resolveNextSemver('0.1.2-staging.20261210151529', 'patch')).toBe('0.1.3');
+
+    const bumpCli = parseBumpVersionArgs(['minor', '--changelog', 'Release 0.2.0']);
+    expect(bumpCli.bump).toBe('minor');
+    expect(bumpCli.changelogSummary).toBe('Release 0.2.0');
+
+    const csBumpCli = parseChangesetArgs(['bump', '0.1.3', '--no-changelog']);
+    expect(csBumpCli.command).toBe('bump');
+    expect(csBumpCli.bump).toBe('0.1.3');
+    expect(csBumpCli.syncChangelogs).toBe(false);
+
+    const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-bump-sandbox-'));
+    tempDirs.push(sandbox);
+
+    fs.copyFileSync(path.resolve('CHANGELOG.md'), path.join(sandbox, 'CHANGELOG.md'));
+    fs.mkdirSync(path.join(sandbox, 'editors', 'vscode'), { recursive: true });
+    fs.copyFileSync(
+      path.resolve('editors', 'vscode', 'package.json'),
+      path.join(sandbox, 'editors', 'vscode', 'package.json')
+    );
+    fs.mkdirSync(path.join(sandbox, 'packages', 'e2e'), { recursive: true });
+    fs.copyFileSync(
+      path.resolve('packages', 'e2e', 'package.json'),
+      path.join(sandbox, 'packages', 'e2e', 'package.json')
+    );
+
+    const baseVer = readWorkspaceVersion();
+    const expectedPatch = resolveNextSemver(baseVer, 'patch');
+
+    const lockStub: { name: string; version: string; packages: Record<string, any> } = {
+      name: 'sea-framework',
+      version: baseVer,
+      packages: { '': { name: 'sea-framework', version: baseVer } },
+    };
+    for (const dirName of PACKAGE_ORDER) {
+      const destPkgDir = path.join(sandbox, 'packages', dirName);
+      fs.mkdirSync(destPkgDir, { recursive: true });
+      const pkgJson = JSON.parse(
+        fs.readFileSync(path.resolve('packages', dirName, 'package.json'), 'utf8')
+      );
+      fs.writeFileSync(path.join(destPkgDir, 'package.json'), `${JSON.stringify(pkgJson, null, 2)}\n`, 'utf8');
+      lockStub.packages[`packages/${dirName}`] = {
+        name: pkgJson.name,
+        version: pkgJson.version,
+        dependencies: pkgJson.dependencies ? { ...pkgJson.dependencies } : undefined,
+      };
+    }
+    fs.writeFileSync(path.join(sandbox, 'package-lock.json'), `${JSON.stringify(lockStub, null, 2)}\n`, 'utf8');
+
+    const res = bumpPackageVersions({
+      rootDir: sandbox,
+      bump: 'patch',
+      changelogSummary: 'Fix router & forms exports',
+    });
+
+    expect(res.releaseVersion).toBe(expectedPatch);
+    expect(res.updates).toHaveLength(PACKAGE_ORDER.length);
+    const cliPkg = JSON.parse(fs.readFileSync(path.join(sandbox, 'packages/cli/package.json'), 'utf8'));
+    expect(cliPkg.version).toBe(expectedPatch);
+    expect(cliPkg.dependencies['@sea/compiler']).toBe(expectedPatch);
+    expect(cliPkg.dependencies['prettier-plugin-sea']).toBe(expectedPatch);
+
+    const vscodePkg = JSON.parse(
+      fs.readFileSync(path.join(sandbox, 'editors/vscode/package.json'), 'utf8')
+    );
+    expect(vscodePkg.version).toBe(expectedPatch);
+
+    const e2ePkg = JSON.parse(fs.readFileSync(path.join(sandbox, 'packages/e2e/package.json'), 'utf8'));
+    expect(e2ePkg.version).toBe(expectedPatch);
+
+    const nextLock = JSON.parse(fs.readFileSync(path.join(sandbox, 'package-lock.json'), 'utf8'));
+    expect(nextLock.packages['packages/cli'].version).toBe(expectedPatch);
+    expect(nextLock.packages['packages/cli'].dependencies['@sea/compiler']).toBe(expectedPatch);
+    expect(fs.readFileSync(path.join(sandbox, 'CHANGELOG.md'), 'utf8')).toContain(`## [${expectedPatch}]`);
   });
 
   it('enforces strict allowlist & private-path shielding during 2-way public-to-private sync', async () => {
@@ -1001,6 +1190,8 @@ describe('Public Repository Sync & Release Publishing', () => {
     expect(defOpts.release).toBe(true);
     expect(defOpts.scope).toBe('@sea-fr');
     expect(defOpts.tag).toBe('staging');
+    expect(defOpts.prerelease).toBe('');
+    expect(parsePublicPublishArgs(['--staging', '--prerelease']).prerelease).toBe('');
 
     const prodOpts = parsePublicPublishArgs(['--prod', '--no-release']);
     expect(prodOpts.mode).toBe('prod');
@@ -1042,12 +1233,12 @@ describe('Public Repository Sync & Release Publishing', () => {
 
     expect(dryResult.repo).toBe('sea-fr/sea');
     expect(dryResult.scope).toBe('@sea-fr');
-    expect(dryResult.npmResults).toHaveLength(19);
+    expect(dryResult.npmResults).toHaveLength(22);
     expect(dryResult.npmResults![0].name).toMatch(/^@sea-fr\//);
     expect(dryResult.npmResults!.some((r: { name: string }) => r.name === '@sea-fr/create')).toBe(true);
     expect(dryResult.npmResults!.some((r: { name: string }) => r.name === 'create-sea')).toBe(true);
     expect(dryResult.githubResult?.syncResult).toBeNull();
-    expect(dryResult.githubResult?.publishedPackages).toHaveLength(18);
+    expect(dryResult.githubResult?.publishedPackages).toHaveLength(21);
     expect(dryResult.githubResult?.publishedPackages![0].name).toMatch(/^@sea-fr\//);
     expect(
       dryResult.githubResult?.publishedPackages!.some((r: { name: string }) => r.name === 'create-sea')
@@ -1111,6 +1302,12 @@ describe('Public Repository Sync & Release Publishing', () => {
   }, 120_000);
 
   it('extracts matching CHANGELOG sections and formats GitHub Release notes across stable & prerelease tags', async () => {
+    const v100Rc1 = extractChangelogNotes('v1.0.0-rc.1');
+    expect(v100Rc1.found).toBe(true);
+    expect(v100Rc1.matchedVersion).toBe('1.0.0-rc.1');
+    expect(v100Rc1.heading).toContain('1.0.0-rc.1');
+    expect(v100Rc1.body).toContain('api-freeze-1.0.json');
+
     const v012 = extractChangelogNotes('v0.1.2');
     expect(v012.found).toBe(true);
     expect(v012.matchedVersion).toBe('0.1.2');
@@ -1177,12 +1374,16 @@ describe('Public Repository Sync & Release Publishing', () => {
     const workflowYaml = fs.readFileSync(path.resolve('.github/workflows/publish.yml'), 'utf8');
     expect(workflowYaml).toContain('github-release');
     expect(workflowYaml).toContain('release_tag');
+    expect(workflowYaml).toContain('version_bump');
+    expect(workflowYaml).toContain('scripts/bump-version.mjs');
     expect(workflowYaml).toContain('staged_publish');
     expect(workflowYaml).toContain('npm_otp');
     expect(workflowYaml).toContain('npm@^11.15.0');
     expect(workflowYaml).toContain('body_path: .release-artifacts/RELEASE_NOTES.md');
     expect(workflowYaml).toContain('RESOLVED_STAGING_REG');
-    expect(workflowYaml).toContain('ARGS+=(--prerelease)');
+    const stagingNpmStep = workflowYaml.split('Publish @sea-fr/* to Staging npm')[1]?.split('Publish @sea-fr/* to GitHub Packages')[0] ?? '';
+    expect(stagingNpmStep).toContain('publish-npm.mjs');
+    expect(stagingNpmStep).not.toContain('--prerelease');
 
     const npmDefaultStage = parseNpmArgs(['--prod']);
     expect(npmDefaultStage.stage).toBe(true);

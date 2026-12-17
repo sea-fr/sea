@@ -1,0 +1,108 @@
+<script lang="ts">
+  import { Link, useLoaderData } from '@sea-fr/router';
+  import { createDocsI18n } from '../../lib/i18n';
+  import type { PageData } from './$types';
+
+  const data = derive(() => useLoaderData<PageData>());
+  const i18n = createDocsI18n(useLoaderData<PageData>()?.locale ?? 'en');
+
+  effect(() => {
+    const nextLocale = data.locale;
+    if (nextLocale && nextLocale !== i18n.locale()) {
+      void i18n.setLocale(nextLocale, { navigate: false, persist: false });
+    }
+  });
+
+  let activeTab = state('conventions');
+
+  const snippetStructure = `src/pages/
+├── layout.sea
+├── index.sea
+├── index.server.ts
+└── guides/
+    ├── routing.sea
+    └── routing.server.ts`;
+
+  const snippetLoaders = `export const load = async ({ locals }) => ({
+  items: await db.list(),
+});
+
+export const actions = {
+  save: action(schema, async (data) => { /* ... */ }),
+};`;
+
+  const snippetSsg = `// In your page:
+export const prerender = true;
+
+// In sea.config.ts:
+import { adapterStatic } from '@sea/kit/adapter-static';
+export default defineConfig({
+  kit: { adapter: adapterStatic() }
+});`;
+</script>
+
+<template>
+  <article class="space-y-8 max-w-3xl">
+    <div>
+      <Link to="/" class="text-xs text-cyan-400 hover:underline">
+        &larr; Back to Overview
+      </Link>
+      <h1 class="text-3xl font-bold text-white mt-2">
+        {i18n.t('guide.title')}
+      </h1>
+      <p class="text-slate-300 text-sm mt-1">
+        {i18n.t('guide.description')}
+      </p>
+    </div>
+
+    <div class="flex gap-2 border-b border-slate-800 pb-2">
+      {#each data.chapters as ch}
+        <button
+          type="button"
+          onclick={() => {
+            activeTab = ch.id;
+          }}
+          class="rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors"
+          class:bg-cyan-500={activeTab === ch.id}
+          class:text-slate-950={activeTab === ch.id}
+          class:bg-slate-900={activeTab !== ch.id}
+          class:text-slate-300={activeTab !== ch.id}
+        >
+          {ch.title}
+        </button>
+      {/each}
+    </div>
+
+    <div class="space-y-4 text-sm text-slate-300">
+      {#if activeTab === 'conventions'}
+        <div class="space-y-2">
+          <p class="font-semibold text-white">Directory Structure:</p>
+          <pre
+            class="rounded-xl border border-slate-800 bg-slate-900/80 p-4 text-xs font-mono text-cyan-200 overflow-x-auto"
+          >{snippetStructure}</pre>
+          <p>{i18n.t('guide.step1')}</p>
+        </div>
+      {:else if activeTab === 'loaders'}
+        <div class="space-y-2">
+          <p class="font-semibold text-white">
+            Typed Server Loader &amp; Actions:
+          </p>
+          <pre
+            class="rounded-xl border border-slate-800 bg-slate-900/80 p-4 text-xs font-mono text-cyan-200 overflow-x-auto"
+          >{snippetLoaders}</pre>
+          <p>{i18n.t('guide.step2')}</p>
+        </div>
+      {:else}
+        <div class="space-y-2">
+          <p class="font-semibold text-white">
+            Full Static Site Generation (SSG):
+          </p>
+          <pre
+            class="rounded-xl border border-slate-800 bg-slate-900/80 p-4 text-xs font-mono text-cyan-200 overflow-x-auto"
+          >{snippetSsg}</pre>
+          <p>{i18n.t('guide.step3')}</p>
+        </div>
+      {/if}
+    </div>
+  </article>
+</template>

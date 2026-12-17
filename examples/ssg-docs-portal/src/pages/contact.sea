@@ -1,0 +1,152 @@
+<script lang="ts">
+  import { createForm } from '@sea-fr/forms';
+  import { useLoaderData } from '@sea-fr/router';
+  import { createDocsI18n } from '../lib/i18n';
+  import { contactSchema } from '../lib/schemas';
+  import type { PageData } from './$types';
+
+  const data = derive(() => useLoaderData<PageData>());
+  const i18n = createDocsI18n(useLoaderData<PageData>()?.locale ?? 'en');
+
+  effect(() => {
+    const nextLocale = data.locale;
+    if (nextLocale && nextLocale !== i18n.locale()) {
+      void i18n.setLocale(nextLocale, { navigate: false, persist: false });
+    }
+  });
+
+  let submittedSuccess = state(false);
+
+  const form = createForm({
+    schema: contactSchema,
+    initialValues: {
+      name: '',
+      email: '',
+      topic: 'Production Adoption',
+      message: '',
+    },
+    validateOn: 'blur',
+    resetOnSuccess: true,
+    action: '?/submit',
+    onSuccess: () => {
+      submittedSuccess = true;
+    },
+  });
+
+  const nameField = form.field<string>('name');
+  const emailField = form.field<string>('email');
+  const topicField = form.field<string>('topic');
+  const messageField = form.field<string>('message');
+</script>
+
+<template>
+  <section class="max-w-xl mx-auto space-y-6">
+    <div class="space-y-1">
+      <h1 class="text-2xl font-bold text-white">{i18n.t('form.heading')}</h1>
+      <p class="text-xs text-slate-400">
+        Forms validate via Standard Schema on blur and submit, persisting leads to SQLite.
+      </p>
+    </div>
+
+    {#if submittedSuccess}
+      <p
+        class="rounded-xl border border-emerald-800 bg-emerald-950/40 p-4 text-xs text-emerald-300"
+      >
+        {i18n.t('form.success')}
+      </p>
+    {/if}
+
+    <form
+      method="post"
+      action="?/submit"
+      use:form.enhance
+      class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4"
+    >
+      <div class="space-y-1">
+        <label class="block text-xs text-slate-300" for="inquiry-name">
+          {i18n.t('form.name')}
+        </label>
+        <input
+          id="inquiry-name"
+          name="name"
+          use:nameField.input
+          placeholder={i18n.t('form.namePlaceholder')}
+          class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+        />
+        {#if nameField.error()}
+          <p class="text-xs text-red-400">{nameField.error()}</p>
+        {/if}
+      </div>
+
+      <div class="space-y-1">
+        <label class="block text-xs text-slate-300" for="inquiry-email">
+          {i18n.t('form.email')}
+        </label>
+        <input
+          id="inquiry-email"
+          name="email"
+          type="email"
+          use:emailField.input
+          placeholder={i18n.t('form.emailPlaceholder')}
+          class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+        />
+        {#if emailField.error()}
+          <p class="text-xs text-red-400">{emailField.error()}</p>
+        {/if}
+      </div>
+
+      <div class="space-y-1">
+        <label class="block text-xs text-slate-300" for="inquiry-topic">
+          {i18n.t('form.topic')}
+        </label>
+        <select
+          id="inquiry-topic"
+          name="topic"
+          use:topicField.input
+          class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+        >
+          <option value="Production Adoption">
+            {i18n.t('form.topicAdoption')}
+          </option>
+          <option value="Architecture Review">
+            {i18n.t('form.topicArchitecture')}
+          </option>
+          <option value="Contribution & RFC">
+            {i18n.t('form.topicContribution')}
+          </option>
+        </select>
+      </div>
+
+      <div class="space-y-1">
+        <label class="block text-xs text-slate-300" for="inquiry-message">
+          {i18n.t('form.message')}
+        </label>
+        <textarea
+          id="inquiry-message"
+          name="message"
+          rows="4"
+          use:messageField.input
+          placeholder={i18n.t('form.messagePlaceholder')}
+          class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+        ></textarea>
+        {#if messageField.error()}
+          <p class="text-xs text-red-400">{messageField.error()}</p>
+        {/if}
+      </div>
+
+      {#if form.formError()}
+        <p class="text-xs text-red-400">{form.formError()}</p>
+      {/if}
+
+      <button
+        type="submit"
+        disabled={form.isSubmitting()}
+        class="w-full rounded-lg bg-cyan-500 hover:bg-cyan-400 py-2 text-sm font-semibold text-slate-950 cursor-pointer"
+      >
+        {form.isSubmitting()
+          ? i18n.t('form.submitting')
+          : i18n.t('form.submit')}
+      </button>
+    </form>
+  </section>
+</template>

@@ -134,10 +134,21 @@ export function buildPublicPackageJson(sourceRootPkg) {
 
   const pickVersion = (name, fallback) => deps[name] ?? devDeps[name] ?? fallback;
 
+  let workspaceVersion = '0.1.2';
+  const runtimePkgPath = path.join(repoRoot, 'packages', 'runtime', 'package.json');
+  if (fs.existsSync(runtimePkgPath)) {
+    try {
+      const runtimePkg = JSON.parse(fs.readFileSync(runtimePkgPath, 'utf8'));
+      if (runtimePkg.version) workspaceVersion = runtimePkg.version;
+    } catch {
+      // Fallback to default version
+    }
+  }
+
   return {
     name: 'sea-framework',
     private: true,
-    version: '0.1.2',
+    version: workspaceVersion,
     description:
       'Compiler-first, fine-grained reactive TypeScript UI & fullstack framework without a Virtual DOM.',
     license: 'MIT',
@@ -181,10 +192,15 @@ export function buildPublicPackageJson(sourceRootPkg) {
       'sync:public:push': 'node scripts/sync-public-repo.mjs --out .sea-public-repo --push',
       'sync:reverse': 'node scripts/sync-from-public-pr.mjs',
       'pr:review': 'node scripts/review-public-pr.mjs',
+      'version:bump': 'node scripts/bump-version.mjs',
+      'version:bump:patch': 'node scripts/bump-version.mjs patch',
+      'version:bump:minor': 'node scripts/bump-version.mjs minor',
+      'version:bump:major': 'node scripts/bump-version.mjs major',
       changeset: 'node scripts/changeset.mjs status',
       'changeset:add': 'node scripts/changeset.mjs add',
       'changeset:status': 'node scripts/changeset.mjs status',
       'changeset:version': 'node scripts/changeset.mjs version',
+      'changeset:bump': 'node scripts/changeset.mjs bump',
       'changeset:publish': 'node scripts/changeset.mjs publish',
       'vscode:build': 'node scripts/build-vscode-extension.mjs --skip-vsix',
       'vscode:package': 'node scripts/build-vscode-extension.mjs --out-dir .release-artifacts',

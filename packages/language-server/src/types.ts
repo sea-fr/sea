@@ -130,6 +130,38 @@ export interface FormattingOptions {
   [key: string]: boolean | number | string | undefined;
 }
 
+export interface WorkspaceEdit {
+  changes?: Record<string, TextEdit[]>;
+}
+
+export enum CodeActionKind {
+  QuickFix = 'quickfix',
+  Refactor = 'refactor',
+  RefactorRewrite = 'refactor.rewrite',
+  Source = 'source',
+  SourceFixAll = 'source.fixAll',
+}
+
+export interface CodeActionContext {
+  diagnostics: Diagnostic[];
+  only?: string[];
+  triggerKind?: number;
+}
+
+export interface CodeActionParams {
+  textDocument: { uri: string };
+  range: Range;
+  context: CodeActionContext;
+}
+
+export interface CodeAction {
+  title: string;
+  kind?: string;
+  diagnostics?: Diagnostic[];
+  isPreferred?: boolean;
+  edit?: WorkspaceEdit;
+}
+
 export interface SemanticTokensLegend {
   tokenTypes: string[];
   tokenModifiers: string[];
@@ -153,6 +185,12 @@ export interface ServerCapabilities {
   definitionProvider?: boolean;
   documentSymbolProvider?: boolean;
   documentFormattingProvider?: boolean;
+  codeActionProvider?:
+    | boolean
+    | {
+        codeActionKinds?: string[];
+        resolveProvider?: boolean;
+      };
   semanticTokensProvider?: {
     legend: SemanticTokensLegend;
     full: boolean;

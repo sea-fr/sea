@@ -2,6 +2,69 @@
 
 All notable changes and architectural milestones in **Sea Framework** are documented in this file.
 
+## [1.0.0-rc.1] — 2026-12-17
+
+### 1.0.0 Release Candidate Staging & Tarball Verification
+- Prepared the \`1.0.0-rc.1\` release candidate across all 21 workspace packages, \`editors/vscode\`, \`packages/e2e\`, \`examples/*\`, \`templates/*\`, \`docs/architecture/api-freeze-1.0.json\`, and \`create-sea\` starter dependency pins.
+- Verified real npm-packed \`@sea-fr/*@1.0.0-rc.1\` and \`create-sea@1.0.0-rc.1\` tarballs end-to-end inside an isolated consumer application (scaffolding, \`sea-check\`, Vite build, SSR, \`@sea-fr/kit\`, \`@sea-fr/forms\`, \`@sea-fr/i18n\`) ahead of full \`1.0.0\` cutover.
+
+### Public API Freeze & 1.0.0 Migration Readiness (\`@sea/reactivity\`, \`@sea/dom\`, \`@sea/router\`, \`@sea/kit\`, \`@sea/forms\`, \`@sea/i18n\`)
+- Frozen public ESM runtime and \`.d.ts\` TypeScript exports across all six core packages (22 entrypoints/subpaths) in [\`docs/architecture/api-freeze-1.0.json\`](./docs/architecture/api-freeze-1.0.json), governed by [\`docs/architecture/STABILITY.md\`](./docs/architecture/STABILITY.md).
+- Added [\`docs/guides/MIGRATION_1_0.md\`](./docs/guides/MIGRATION_1_0.md) covering \`0.1.x → 1.0.0\` upgrade steps, React/Next.js and Svelte/SvelteKit parity tables, and HTML5 template invariant checks.
+- Added automated CI contract gate [\`tests/api-freeze.test.ts\`](./tests/api-freeze.test.ts) verifying exact runtime exports, generated \`.d.ts\` symbols, and stability tiers on every build.
+
+### SSR Engine Throughput Optimization & Real HTTP Load Benchmarks (\`@sea/server\`, \`@sea/shared\`, \`benchmarks/\`)
+- Replaced per-item closure wrapper allocations in \`ssrEach()\` (\`packages/server/src/render.ts\`) with a shared \`SsrCell\` prototype class, added single-token fast-paths to \`collectSsrClass()\` / \`ssrClassAttr()\`, and added zero-scan \`!str.includes(...)\` fast-paths to \`escapeHtml()\` and \`escapeAttr()\` (\`packages/shared/src/html.ts\`).
+- Delivered a **~4.1x–5.2x speedup** on complex 100-item catalog SSR trees (\`447.09 ms\` → \`108.91 ms\` in full-suite runs / \`~86 ms\` standalone) alongside \`>1.12M renders/sec\` simple SSR throughput.
+- Added the live Real HTTP Server Load & Latency benchmark suite ([\`benchmarks/src/http-benchmarks.ts\`](./benchmarks/src/http-benchmarks.ts), runnable via \`npx tsx benchmarks/runner.ts http\`) measuring \`p50\`/\`p95\`/\`p99\` latencies and requests/sec across \`/api/ping\`, \`/ssr/simple\` (\`3,294 req/s\`, \`p50 6.77 ms\`), \`/ssr/complex\` (\`1,721 req/s\`), and \`/ssr/stream\` (\`2,733 req/s\` Web Streams).
+
+### Cross-Browser Playwright E2E & Runtime Adapter Verification (\`packages/e2e\`, \`packages/kit\`)
+- Expanded [\`packages/e2e/playwright.config.ts\`](./packages/e2e/playwright.config.ts) with \`mobile-chrome\` (Pixel 7) and \`mobile-safari-emulation\` (iPhone 14) profiles alongside Desktop Chromium.
+- Added [\`packages/e2e/tests/cross-browser.spec.ts\`](./packages/e2e/tests/cross-browser.spec.ts) and View Transitions graceful fallback checks in [\`packages/e2e/tests/view-transitions.spec.ts\`](./packages/e2e/tests/view-transitions.spec.ts) (26 Playwright E2E tests passing).
+- Added [\`packages/kit/tests/runtime-adapters.test.ts\`](./packages/kit/tests/runtime-adapters.test.ts) verifying build output, Web ESM handlers, and request execution across all 8 runtime adapters (\`node\`, \`bun\`, \`deno\`, \`cloudflare\`, \`vercel\`, \`netlify\`, \`static\`, \`auto\`).
+
+### Examples & Templates Alignment
+- Synchronized all starter templates (including \`templates/fullstack-auth-db\` with \`@sea-fr/kit/auth\` RBAC & Drizzle ORM) and standalone examples (\`examples/fullstack-saas-workspace\`, \`examples/ssg-docs-portal\`, etc.) to the unified release candidate baseline.
+
+## [0.1.3] — 2026-12-12
+
+### Reactive Form State Management & Validation (`@sea/forms`)
+- Added dedicated standalone package `@sea/forms` (`createForm`, `extractValidationPayload`, `issuesToErrorMaps`, `formDataToValues`, `valuesToFormData`) for fine-grained reactive form management.
+- Built-in reactive signals: `values`, `errors`, `fieldErrors`, `touched`, `dirty`, `isValid`, and `isSubmitting` powered by `@sea/reactivity`.
+- Client-side validation triggered on `blur` and `submit` with automatic revalidation on input change for previously errored fields.
+- Zero-config integration with `@sea/kit` server actions, automatically mapping server-side Zod and Standard Schema validation errors back to fields by path/name keys.
+- Progressive enhancement DOM action `use:form.enhance` managing form lifecycle, `aria-invalid`, and accessibility attributes.
+
+### Internationalization & Localized Routing (`@sea/i18n`)
+- Added dedicated standalone package `@sea/i18n` (`createI18n`, `t`, `localizePath`, `delocalizePath`, `switchLocalePath`, `createLocalizedRoutes`, `createI18nHandle`, `detectLocale`, `formatDate`, `formatNumber`, `formatCurrency`, `formatRelativeTime`, `formatList`).
+- Reactive translation dictionary lookup with parameter interpolation and ICU-style pluralization (`one`, `other`, `zero`).
+- High-performance cached Intl formatters (`formatDate`, `formatTime`, `formatNumber`, `formatCurrency`, `formatRelativeTime`, `formatList`) synchronized to the active locale.
+- Localized routing support (`prefix-always`, `prefix-except-default`, `no-prefix`) with route map translation and `@sea/router` integration (`attachRouter`).
+- Automatic language detection across URL paths, query parameters, cookies, `localStorage`, and `Accept-Language` headers, plus SSR request middleware (`createI18nHandle`).
+
+### HTML5 Parser Invariant Warnings & AST Text Merging Normalization (`@sea/compiler`)
+- Added compile-time diagnostics `SEA214`–`SEA218` detecting HTML5 parser tree mutations that shift DOM child and sibling indices:
+  - `<table>` without `<tbody>` (`SEA214`)
+  - Block-level tags (`<div>`, `<p>`, `<table>`, etc.) nested inside `<p>` (`SEA215`)
+  - Non-void elements written as self-closing `<div />` or `<span />` (`SEA216`)
+  - Misplaced table elements outside table structures (`SEA217`)
+  - Nested interactive elements like `<button>` inside `<button>` or `<a>` inside `<a>` (`SEA218`).
+- Normalized adjacent AST text nodes after stripping compiler directives (`{@const}`, `{#if}`, `{#each}`) to ensure generated `$$child`/`$$sibling` indices strictly match the browser DOM 1:1.
+
+### Hash-Fragment Smooth Scrolling & Scroll Restoration (`@sea/router`)
+- Added built-in smooth hash-fragment scrolling (`#section-id`) with element discovery across asynchronous route renders.
+- Added per-route and history-entry scroll position restoration during SPA navigation.
+
+### Physics Spring Animations, Tween Stores & FLIP Layouts (`@sea/motion`)
+- Added comprehensive documentation, API signatures, and interactive component examples for `@sea/motion` in the official guide and documentation site:
+  - `spring(initialValue, options)`: Elastic Hooke's law physics simulation with `stiffness`, `damping`, and `precision`, naturally handling interruptions and momentum without jarring resets.
+  - `tweened(initialValue, options)`: Fixed-duration numeric interpolation with custom easing curves (cubic-bezier, quad, bounce) for animated counters, progress meters, and dashboards.
+  - `use:layout` action: First-Last-Invert-Play (FLIP) shared-element layout transition automatically animating moving elements, tab pills, and card morphing across mount/unmount and DOM changes.
+
+### Package Version Bumping & Clean NPM Staging (`scripts/bump-version.mjs`, `scripts/changeset.mjs`, `.github/workflows/publish.yml`)
+- Added `scripts/bump-version.mjs` and npm scripts (`npm run version:bump:patch`, `npm run version:bump:minor`, `npm run version:bump:major`, `npm run changeset:bump`) to cleanly bump all 21 workspace packages, internal `@sea/*` dependency pins, lockfile entries, and the VS Code extension manifest without requiring `.changeset` markdown notes.
+- Removed automatic `-staging.<timestamp>` suffix from npm staging workflows and scripts so packages publish with clean semver release versions under the `staging` dist-tag.
+
 ## [0.1.2] — 2026-12-10
 
 ### Cascading Layout Data Inheritance (`@sea/router`, `@sea/kit`, `@sea/server/kit`)
@@ -24,6 +87,7 @@ All notable changes and architectural milestones in **Sea Framework** are docume
 - **`eachBlock` Fast-Paths & Zero-Waste Cleanup**: Added `hasBlockOutros` tracking to skip subtree transition cleanup walks when no outro animations are active, skipped `indexSig` allocation when item renderers omit the index parameter (`renderItem.length < 2`), and fast-cleared empty lists via `textContent = ''`.
 - **Lean `@sea/router/core` & Bundler Warning Elimination**: Pruned server-only HTML hydration script generators and manifest scoring utilities from `@sea/router/core`, added a pre-sorted static route manifest fast-path (`preSorted: true`), and eliminated cross-entrypoint `[ignored-bare-import]` warnings in `ssr-bridge.ts` / `server.ts` via lazy `Symbol.for()` resolution.
 - **Compiler Hoisting & Server Handler Fast-Paths**: Added static attribute hoisting/deduplication in `@sea/compiler`, plus non-promise fast-paths in `resolveDeferredObject()`, loader-existence fast-paths in `runServerLoaders()`, precomputed `staticHeadStr` / `revalidatePath`, and deferred `allowedMethods` collection in `@sea/kit`'s handler.
+- **Compiler AST Text Normalization & Directive Hoisting**: Hoisted `{@const}` declarations to block-scope setup and normalized text node merging across compiler directives in `@sea/compiler` (`optimizer.ts` and `codegen-dom.ts`), eliminating DOM child/sibling index drift and preventing `setAttr` from targeting text nodes.
 
 ### Bundle Size, Lazy Docs & Test Pipeline Speed (`playground`, `src/data/docs-index.ts`, `vitest.config.ts`)
 - **Playground Bundle Reduction (-81%)**: Replaced wildcard `lucide-react` namespace import in `playground/src/sandbox.ts` with tree-shakeable named imports, trimming the production `sandbox` chunk from **1,094 KB (~281 KB gzip)** to **204 KB (~61 KB gzip)** with zero chunk-size warnings.

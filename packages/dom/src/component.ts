@@ -14,6 +14,7 @@ import {
   type Signal,
 } from '@sea/reactivity';
 import { attachRef, syncDelegatedRoots } from './attrs';
+import { withDevComponent } from './dev-context';
 import {
   findMatchingOpenMarker,
   isHydrateHandle,
@@ -152,8 +153,10 @@ export function mountComponent<P extends object>(
   });
 
   const node = matchedStart
-    ? withHydrationScope(start, anchor, () => runWithOwner(compOwner, () => Comp(props, slots)))
-    : runWithOwner(compOwner, () => Comp(props, slots));
+    ? withHydrationScope(start, anchor, () =>
+        runWithOwner(compOwner, () => withDevComponent(Comp.name, () => Comp(props, slots), Comp))
+      )
+    : runWithOwner(compOwner, () => withDevComponent(Comp.name, () => Comp(props, slots), Comp));
 
   if (refObj) {
     const target = resolveRefTarget(node);
@@ -250,7 +253,9 @@ export function dynamicComponent<P extends object>(
           attachTransitionOwner(parentOwner, compOwner);
           activeOwner = compOwner;
           const node = withHydrationScope(start, anchor, () =>
-            runWithOwner(compOwner, () => nextComp(props, slots))
+            runWithOwner(compOwner, () =>
+              withDevComponent(nextComp.name, () => nextComp(props, slots), nextComp)
+            )
           );
           if (refObj) {
             const target = resolveRefTarget(node);
@@ -272,7 +277,9 @@ export function dynamicComponent<P extends object>(
         const compOwner = createOwner(parentOwner, false);
         attachTransitionOwner(parentOwner, compOwner);
         activeOwner = compOwner;
-        const node = runWithOwner(compOwner, () => nextComp(props, slots));
+        const node = runWithOwner(compOwner, () =>
+          withDevComponent(nextComp.name, () => nextComp(props, slots), nextComp)
+        );
         if (refObj) {
           const target = resolveRefTarget(node);
           runWithOwner(compOwner, () => attachRef(target, refObj));

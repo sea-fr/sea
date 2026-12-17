@@ -4,6 +4,7 @@ import {
   findClientEntryAssets,
   findEdgeMiddlewareFile,
 } from './edge-bundler';
+import { serializeContentNegotiationConfig } from './markdown';
 import type { SeaAdapter, SeaBuilder } from './types';
 
 export interface BunAdapterOptions {
@@ -52,10 +53,18 @@ export function adapterBun(options: BunAdapterOptions = {}): SeaAdapter {
         mwDestRel = './middleware.mjs';
       }
 
+      const serializedNeg = serializeContentNegotiationConfig(builder.config.contentNegotiation);
+      const negAcceptEnabled = Boolean(
+        serializedNeg && builder.config.contentNegotiation?.markdownEnabled && builder.config.contentNegotiation?.acceptHeader
+      );
+
       const handlerOptsLines: string[] = [
         `  runtime: 'bun',`,
         `  csrfCheckOrigin: ${JSON.stringify(builder.config.csrf.checkOrigin)},`,
       ];
+      if (serializedNeg) {
+        handlerOptsLines.push(`  contentNegotiation: ${JSON.stringify(serializedNeg)},`);
+      }
       if (clientScript) {
         handlerOptsLines.push(`  clientScript: ${JSON.stringify(clientScript)},`);
       }
@@ -72,15 +81,18 @@ export function adapterBun(options: BunAdapterOptions = {}): SeaAdapter {
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createEdgeHandler } from '@sea/kit/edge';
+import { createEdgeHandler, prefersMarkdownAccept } from '@sea/kit/edge';
 import serverManifest from './server/manifest.mjs';
 ${mwDestRel ? `import * as edgeMiddleware from ${JSON.stringify(mwDestRel)};\n` : ''}
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.join(__dirname, 'client');
 const prerenderedDir = path.join(__dirname, 'prerendered');
+const NEG_ACCEPT_ENABLED = ${JSON.stringify(negAcceptEnabled)};
+const NEG_ENABLED = ${JSON.stringify(Boolean(serializedNeg))};
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -97,7 +109,7 @@ const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-function safeResolveAsset(baseDir, urlPathname, allowIndex = false) {
+function safeResolveAsset(baseDir, urlPathname, allowIndex = false, preferMarkdown = false) {
   let decoded;
   try {
     decoded = decodeURIComponent(urlPathname);
@@ -105,12 +117,26 @@ function safeResolveAsset(baseDir, urlPathname, allowIndex = false) {
     return null;
   }
   const normalizedRel = decoded.replace(/^\\/+/, '');
+  const resolvedBase = path.resolve(baseDir);
+  if (preferMarkdown && !normalizedRel.endsWith('.md') && !path.extname(normalizedRel)) {
+    const mdCandidate = path.resolve(
+      resolvedBase,
+      normalizedRel ? normalizedRel.replace(/\\/+$/, '') + '.md' : 'index.md'
+    );
+    if (
+      mdCandidate.startsWith(resolvedBase + path.sep) &&
+      fs.existsSync(mdCandidate) &&
+      fs.statSync(mdCandidate).isFile()
+    ) {
+      return mdCandidate;
+    }
+    return null;
+  }
   if (!normalizedRel) {
     if (!allowIndex) return null;
     const rootIndex = path.join(baseDir, 'index.html');
     return fs.existsSync(rootIndex) && fs.statSync(rootIndex).isFile() ? rootIndex : null;
   }
-  const resolvedBase = path.resolve(baseDir);
   const candidate = path.resolve(resolvedBase, normalizedRel);
   if (candidate !== resolvedBase && !candidate.startsWith(resolvedBase + path.sep)) {
     return null;
@@ -136,9 +162,11 @@ function serveStaticAsset(request) {
     return null;
   }
   const fullUrl = new URL(request.url, 'http://localhost');
-  const staticFile =
-    safeResolveAsset(prerenderedDir, fullUrl.pathname, true) ||
-    safeResolveAsset(clientDir, fullUrl.pathname, false);
+  const wantsMarkdown = NEG_ACCEPT_ENABLED && prefersMarkdownAccept(request.headers.get('accept'));
+  const staticFile = wantsMarkdown
+    ? safeResolveAsset(prerenderedDir, fullUrl.pathname, false, true)
+    : (safeResolveAsset(prerenderedDir, fullUrl.pathname, true, false) ||
+      safeResolveAsset(clientDir, fullUrl.pathname, false, false));
   if (!staticFile) {
     return null;
   }
@@ -155,6 +183,9 @@ function serveStaticAsset(request) {
       ? 'public, max-age=31536000, immutable'
       : 'public, max-age=0, must-revalidate',
   });
+  if (NEG_ENABLED && (ext === '.html' || ext === '.md')) {
+    headers.set('vary', 'Accept');
+  }
 
   const ifNoneMatch = request.headers.get('if-none-match');
   if (ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === '*')) {

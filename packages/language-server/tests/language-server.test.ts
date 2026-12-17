@@ -4,6 +4,8 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import {
+  applyTextEdits,
+  CodeActionKind,
   createSeaLanguageServer,
   createSeaLanguageService,
   DiagnosticSeverity,
@@ -863,3 +865,250 @@ let score = state(100);
     service.dispose();
   });
 });
+
+describe('Code Actions & Quick Fixes', () => {
+  it('fixes className -> class, htmlFor -> for, and camelCase onClick -> onclick only on native elements', () => {
+    const service = createSeaLanguageService({ enableTypeChecking: false });
+    const uri = 'file:///workspace/JsxMistakes.sea';
+    const text = `<script lang="ts">
+import CustomButton from './CustomButton.sea';
+let count = state(0);
+function handleClick() {
+  count++;
+}
+</script>
+
+<template>
+  <div className="card">
+    <label htmlFor="email">Email</label>
+    <input id="email" onChange={handleClick} />
+    <button onClick={handleClick}>Save</button>
+    <CustomButton className="custom" onClick={handleClick} />
+  </div>
+</template>
+`;
+    service.openDocument(uri, text, 1);
+
+    const diags = service.getDiagnostics(uri);
+    expect(diags.some((d) => d.code === 'SEA220')).toBe(true);
+    expect(diags.some((d) => d.code === 'SEA221')).toBe(true);
+    expect(diags.filter((d) => d.code === 'SEA222').length).toBe(2); // onChange + onClick on native elements only!
+
+    // Ensure CustomButton props were NOT flagged
+    const lines = text.split('\n');
+    const classLine = lines.findIndex((l) => l.includes('<div className'));
+    const buttonLine = lines.findIndex((l) => l.includes('<button onClick'));
+    const customLine = lines.findIndex((l) => l.includes('<CustomButton'));
+    expect(diags.some((d) => d.range.start.line === customLine)).toBe(false);
+
+    // 1. Cursor on `className`
+    const classActions = service.getCodeActions(uri, {
+      start: { line: classLine, character: lines[classLine]!.indexOf('className') + 2 },
+      end: { line: classLine, character: lines[classLine]!.indexOf('className') + 2 },
+    });
+    const fixClass = classActions.find((a) => a.title.includes("'class'"));
+    expect(fixClass).toBeDefined();
+    expect(fixClass?.kind).toBe(CodeActionKind.QuickFix);
+    expect(fixClass?.isPreferred).toBe(true);
+    const afterClassFix = applyTextEdits(text, fixClass!.edit!.changes![uri]!);
+    expect(afterClassFix).toContain('<div class="card">');
+    expect(afterClassFix).toContain('<CustomButton className="custom" onClick={handleClick} />');
+
+    // 2. Cursor on `onClick`
+    const clickActions = service.getCodeActions(uri, {
+      start: { line: buttonLine, character: lines[buttonLine]!.indexOf('onClick') + 2 },
+      end: { line: buttonLine, character: lines[buttonLine]!.indexOf('onClick') + 2 },
+    });
+    const fixClick = clickActions.find((a) => a.title.includes("'onclick'"));
+    expect(fixClick).toBeDefined();
+    const afterClickFix = applyTextEdits(text, fixClick!.edit!.changes![uri]!);
+    expect(afterClickFix).toContain('<button onclick={handleClick}>Save</button>');
+
+    // 3. `source.fixAll` fixes all 4 native mistakes at once without touching CustomButton
+    const fixAllActions = service.getCodeActions(
+      uri,
+      { start: { line: 0, character: 0 }, end: { line: lines.length - 1, character: 0 } },
+      { diagnostics: [], only: [CodeActionKind.SourceFixAll] }
+    );
+    expect(fixAllActions.length).toBe(1);
+    const fixedAll = applyTextEdits(text, fixAllActions[0]!.edit!.changes![uri]!);
+    expect(fixedAll).toContain('<div class="card">');
+    expect(fixedAll).toContain('<label for="email">Email</label>');
+    expect(fixedAll).toContain('<input id="email" onchange={handleClick} />');
+    expect(fixedAll).toContain('<button onclick={handleClick}>Save</button>');
+    expect(fixedAll).toContain('<CustomButton className="custom" onClick={handleClick} />');
+
+    service.dispose();
+  });
+
+  it('splits mixed imports and rewrites mismatched imports between @sea/runtime, @sea/kit, and @sea/dom/actions', () => {
+    const service = createSeaLanguageService({ enableTypeChecking: false });
+    const uri = 'file:///workspace/Imports.sea';
+    const text = `<script lang="ts">
+  import { state, action as submitAction, json, redirect } from '@sea/runtime';
+  import { derive, effect } from '@sea/kit';
+  import { dialog, fade } from '@sea/runtime';
+  let count = state(0);
+</script>
+
+<template>
+  <span>{count}</span>
+</template>
+`;
+    service.openDocument(uri, text, 1);
+
+    const diags = service.getDiagnostics(uri);
+    const importDiags = diags.filter((d) => d.code === 'SEA310');
+    expect(importDiags.length).toBe(6); // action, json, redirect, derive, effect, dialog
+
+    const lines = text.split('\n');
+
+    // 1. Mixed import split (`@sea/runtime` + `@sea/kit`)
+    const splitCol = lines[1]!.indexOf('action');
+    const splitActions = service.getCodeActions(uri, {
+      start: { line: 1, character: splitCol },
+      end: { line: 1, character: splitCol + 3 },
+    });
+    const splitFix = splitActions.find((a) => a.title.includes('Split'));
+    expect(splitFix).toBeDefined();
+    const afterSplit = applyTextEdits(text, splitFix!.edit!.changes![uri]!);
+    expect(afterSplit).toContain(
+      "  import { state } from '@sea/runtime';\n  import { action as submitAction, json, redirect } from '@sea/kit';"
+    );
+
+    // 2. Full module move (`@sea/kit` -> `@sea/runtime`)
+    const moveCol = lines[2]!.indexOf('derive');
+    const moveActions = service.getCodeActions(uri, {
+      start: { line: 2, character: moveCol },
+      end: { line: 2, character: moveCol + 3 },
+    });
+    const moveFix = moveActions.find((a) => a.title.includes("to '@sea/runtime'"));
+    expect(moveFix).toBeDefined();
+    const afterMove = applyTextEdits(text, moveFix!.edit!.changes![uri]!);
+    expect(afterMove).toContain("  import { derive, effect } from '@sea/runtime';");
+
+    // 3. Multi-package `source.fixAll` splits dialog into `@sea/dom/actions` too
+    const fixAll = service.getCodeActions(
+      uri,
+      { start: { line: 0, character: 0 }, end: { line: lines.length - 1, character: 0 } },
+      { diagnostics: [], only: [CodeActionKind.SourceFixAll] }
+    );
+    expect(fixAll.length).toBe(1);
+    const afterAll = applyTextEdits(text, fixAll[0]!.edit!.changes![uri]!);
+    expect(afterAll).toContain("import { fade } from '@sea/runtime';");
+    expect(afterAll).toContain("import { dialog } from '@sea/dom/actions';");
+    expect(afterAll).toContain("import { derive, effect } from '@sea/runtime';");
+
+    service.dispose();
+  });
+
+  it('provides Quick Fixes for Svelte runes ($state/$derived/$effect), compiler directives (@click, :class, onclick="fn"), and self-closing HTML tags (SEA214)', () => {
+    const service = createSeaLanguageService({ enableTypeChecking: false });
+    const uri = 'file:///workspace/DirectivesAndRunes.sea';
+    const text = `<script lang="ts">
+let count = $state(1);
+let doubled = $derived(count * 2);
+$effect(() => console.log(doubled));
+function save() { count++; }
+</script>
+
+<template>
+  <span className="pill" />
+  <button @click.prevent={save}>Run</button>
+  <button :class={active} onclick="save()">Apply</button>
+</template>
+`;
+    service.openDocument(uri, text, 1);
+
+    const fixAll = service.getCodeActions(
+      uri,
+      { start: { line: 0, character: 0 }, end: { line: 12, character: 0 } },
+      { diagnostics: [], only: [CodeActionKind.SourceFixAll] }
+    );
+    expect(fixAll.length).toBe(1);
+
+    const fixed = applyTextEdits(text, fixAll[0]!.edit!.changes![uri]!);
+    expect(fixed).toContain('let count = state(1);');
+    expect(fixed).toContain('let doubled = derive(() => count * 2);');
+    expect(fixed).toContain('effect(() => console.log(doubled));');
+    expect(fixed).toContain('<span class="pill"></span>');
+    expect(fixed).toContain('<button on:click|prevent={save}>Run</button>');
+    expect(fixed).toContain('<button class={active} onclick={() => save()}>Apply</button>');
+
+    service.dispose();
+  });
+
+  it('advertises codeActionProvider in initialize and serves textDocument/codeAction over JSON-RPC', async () => {
+    const server = createSeaLanguageServer();
+    const clientToServer = new PassThrough();
+    const serverToClient = new PassThrough();
+    server.listen(clientToServer, serverToClient);
+
+    const received: JsonRpcMessage[] = [];
+    serverToClient.on('data', (chunk: Buffer) => {
+      const text = chunk.toString('utf-8');
+      const parts = text.split('\r\n\r\n');
+      for (let i = 1; i < parts.length; i += 2) {
+        if (parts[i]) {
+          try {
+            received.push(JSON.parse(parts[i]!));
+          } catch {
+            // ignore
+          }
+        }
+      }
+    });
+
+    const send = (msg: JsonRpcMessage) => {
+      const body = JSON.stringify(msg);
+      clientToServer.write(`Content-Length: ${Buffer.byteLength(body, 'utf-8')}\r\n\r\n${body}`);
+    };
+
+    const uri = 'file:///workspace/RpcQuickFix.sea';
+    const content = `<script lang="ts">
+import { state, json } from '@sea/runtime';
+let n = state(0);
+const bump = () => { n++; };
+</script>
+
+<template>
+  <button className="primary" onClick={bump}>{n}: {json}</button>
+</template>
+`;
+
+    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { capabilities: {} } });
+    send({
+      jsonrpc: '2.0',
+      method: 'textDocument/didOpen',
+      params: { textDocument: { uri, languageId: 'sea', version: 1, text: content } },
+    });
+    send({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'textDocument/codeAction',
+      params: {
+        textDocument: { uri },
+        range: { start: { line: 7, character: 10 }, end: { line: 7, character: 35 } },
+        context: { diagnostics: [] },
+      },
+    });
+
+    await new Promise((r) => setTimeout(r, 80));
+
+    const initResp = received.find((m) => m.id === 1);
+    expect(initResp?.result?.capabilities?.codeActionProvider).toEqual({
+      codeActionKinds: [CodeActionKind.QuickFix, CodeActionKind.SourceFixAll],
+      resolveProvider: false,
+    });
+
+    const caResp = received.find((m) => m.id === 2);
+    expect(Array.isArray(caResp?.result)).toBe(true);
+    const titles = (caResp?.result as any[]).map((a) => a.title);
+    expect(titles.some((t) => t.includes("'class'"))).toBe(true);
+    expect(titles.some((t) => t.includes("'onclick'"))).toBe(true);
+
+    send({ jsonrpc: '2.0', id: 3, method: 'shutdown', params: {} });
+    await new Promise((r) => setTimeout(r, 40));
+  });
+});
+

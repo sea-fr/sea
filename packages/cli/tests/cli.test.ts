@@ -14,6 +14,7 @@ import {
   scaffoldProjectDetailed,
   STARTER_TEMPLATES,
 } from '@sea/cli';
+import { SEA_TEMPLATE_VERSION } from '../src/templates';
 
 const tempDirs: string[] = [];
 
@@ -90,18 +91,156 @@ describe('@sea/cli', () => {
     });
 
     expect(parseCliArgs(['create', 'app', '--scope=sea-fr']).scope).toBe('sea-fr');
+    expect(parseCliArgs(['create', 'app', '--pwa']).template).toBe('spa-pwa');
+    expect(parseCliArgs(['create', 'app', '--capacitor']).template).toBe('spa-capacitor');
+    expect(parseCliArgs(['create', 'app', '--mobile']).template).toBe('spa-capacitor');
+    expect(parseCliArgs(['create', 'app', '--docker']).deploy).toBe('docker');
+    expect(parseCliArgs(['create', 'app', '--cloudflare']).deploy).toBe('cloudflare');
+    expect(parseCliArgs(['create', 'app', '--node']).deploy).toBe('node');
+    expect(parseCliArgs(['create', 'app', '--deploy=docker']).deploy).toBe('docker');
     expect(normalizePackageScope('sea-fr')).toBe('@sea-fr');
     expect(normalizePackageScope('canonical')).toBe('@sea');
     expect(() => normalizePackageScope('invalid scope!')).toThrow(/Invalid Sea package scope/);
   });
 
-  it('resolves SPA and Fullstack starter template aliases accurately', () => {
+  it('resolves SPA, Mobile/PWA, and Fullstack deploy starter template aliases accurately', () => {
     expect(resolveTemplateId(undefined, 'spa')).toBe('spa');
     expect(resolveTemplateId(undefined, 'fullstack')).toBe('fullstack');
     expect(resolveTemplateId('tailwind', 'spa')).toBe('spa-tailwind');
     expect(resolveTemplateId('tailwind', 'fullstack')).toBe('fullstack-tailwind');
     expect(resolveTemplateId('dashboard')).toBe('spa-dashboard');
     expect(resolveTemplateId('auth-db')).toBe('fullstack-auth-db');
+    expect(resolveTemplateId('pwa')).toBe('spa-pwa');
+    expect(resolveTemplateId('offline-first')).toBe('spa-pwa');
+    expect(resolveTemplateId('capacitor')).toBe('spa-capacitor');
+    expect(resolveTemplateId('mobile')).toBe('spa-capacitor');
+    expect(resolveTemplateId('docker')).toBe('fullstack-docker');
+    expect(resolveTemplateId('cloudflare')).toBe('fullstack-cloudflare');
+    expect(resolveTemplateId('cf')).toBe('fullstack-cloudflare');
+    expect(resolveTemplateId('node')).toBe('fullstack-node');
+  });
+
+  it('scaffolds production deploy adapters (Docker, Cloudflare, Node) and --deploy overlays', async () => {
+    const dir = makeTempDir();
+
+    // 1. --docker shortcut defaults to fullstack-docker
+    const dockerDir = path.join(dir, 'docker-app');
+    const dockerLogs: string[] = [];
+    const dockerCode = await runCli(['create', dockerDir, '--docker', '-y'], {
+      log: (m) => dockerLogs.push(m),
+    });
+    expect(dockerCode).toBe(0);
+    expect(dockerLogs.join('\n')).toContain('Created fullstack Sea project (fullstack-docker)');
+    expect(dockerLogs.join('\n')).toContain('docker:build');
+    expect(fs.readFileSync(path.join(dockerDir, 'Dockerfile'), 'utf8')).toContain(
+      'CMD ["node", "build/index.js"]'
+    );
+    expect(fs.existsSync(path.join(dockerDir, '.dockerignore'))).toBe(true);
+    expect(fs.existsSync(path.join(dockerDir, 'docker-compose.yml'))).toBe(true);
+    expect(fs.readFileSync(path.join(dockerDir, 'sea.config.ts'), 'utf8')).toContain(
+      'adapterNode'
+    );
+
+    // 2. --cloudflare shortcut defaults to fullstack-cloudflare
+    const cfDir = path.join(dir, 'cf-app');
+    const cfCode = await runCli(['create', cfDir, '--cloudflare', '-y'], { log: () => {} });
+    expect(cfCode).toBe(0);
+    expect(fs.readFileSync(path.join(cfDir, 'wrangler.toml'), 'utf8')).toContain(
+      'pages_build_output_dir = ".cloudflare"'
+    );
+    expect(fs.readFileSync(path.join(cfDir, 'sea.config.ts'), 'utf8')).toContain(
+      'adapterCloudflare'
+    );
+    const cfPkg = JSON.parse(fs.readFileSync(path.join(cfDir, 'package.json'), 'utf8'));
+    expect(cfPkg.scripts.build).toBe('sea build --adapter cloudflare');
+    expect(cfPkg.devDependencies.wrangler).toBeTruthy();
+
+    // 3. --node shortcut defaults to fullstack-node
+    const nodeDir = path.join(dir, 'node-app');
+    const nodeCode = await runCli(['create', nodeDir, '--node', '-y'], { log: () => {} });
+    expect(nodeCode).toBe(0);
+    expect(fs.existsSync(path.join(nodeDir, '.env.example'))).toBe(true);
+    expect(fs.readFileSync(path.join(nodeDir, 'sea.config.ts'), 'utf8')).toContain(
+      'adapterNode'
+    );
+
+    // 4. --deploy overlay works with existing templates (e.g. fullstack-auth-db + --deploy docker, spa + --deploy docker)
+    const authDockerDir = path.join(dir, 'auth-docker');
+    const authDockerResult = scaffoldProjectDetailed(authDockerDir, {
+      template: 'fullstack-auth-db',
+      deploy: 'docker',
+    });
+    expect(authDockerResult.templateId).toBe('fullstack-auth-db');
+    expect(authDockerResult.deploy).toBe('docker');
+    expect(fs.existsSync(path.join(authDockerDir, 'Dockerfile'))).toBe(true);
+    expect(fs.existsSync(path.join(authDockerDir, 'drizzle.config.ts'))).toBe(true);
+    expect(fs.readFileSync(path.join(authDockerDir, 'sea.config.ts'), 'utf8')).toContain(
+      'adapterNode'
+    );
+
+    const spaDockerDir = path.join(dir, 'spa-docker');
+    const spaDockerResult = scaffoldProjectDetailed(spaDockerDir, {
+      mode: 'spa',
+      deploy: 'docker',
+    });
+    expect(spaDockerResult.templateId).toBe('spa');
+    expect(fs.readFileSync(path.join(spaDockerDir, 'Dockerfile'), 'utf8')).toContain('nginx');
+  });
+
+  it('scaffolds offline-first PWA (`spa-pwa`) and Capacitor mobile (`spa-capacitor`) with valid PNG icons', async () => {
+    const dir = makeTempDir();
+    const pngMagic = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+    // 1. Offline-first PWA
+    const pwaDir = path.join(dir, 'my-offline-pwa');
+    const pwaCode = await runCli(['create', pwaDir, '--pwa', '-y'], { log: () => {} });
+    expect(pwaCode).toBe(0);
+
+    const pwaVite = fs.readFileSync(path.join(pwaDir, 'vite.config.ts'), 'utf8');
+    expect(pwaVite).toContain('VitePWA');
+    expect(pwaVite).toContain("display: 'standalone'");
+    expect(pwaVite).toContain('devOptions');
+    expect(fs.readFileSync(path.join(pwaDir, 'index.html'), 'utf8')).toContain(
+      'apple-touch-icon'
+    );
+    expect(fs.existsSync(path.join(pwaDir, 'src/components/PWAInstallButton.sea'))).toBe(true);
+    expect(fs.existsSync(path.join(pwaDir, 'src/components/OfflineIndicator.sea'))).toBe(true);
+    expect(fs.readFileSync(path.join(pwaDir, 'src/App.sea'), 'utf8')).toContain(
+      '<PWAInstallButton'
+    );
+    for (const iconRel of [
+      'public/pwa-192x192.png',
+      'public/pwa-512x512.png',
+      'public/pwa-maskable-512x512.png',
+      'public/apple-touch-icon.png',
+    ]) {
+      const iconBuf = fs.readFileSync(path.join(pwaDir, iconRel));
+      expect(iconBuf.subarray(0, 8).equals(pngMagic), `${iconRel} valid PNG`).toBe(true);
+    }
+
+    // 2. Capacitor Mobile wrapper
+    const capDir = path.join(dir, 'sea-pocket');
+    const capLogs: string[] = [];
+    const capCode = await runCli(['create', capDir, '--mobile', '-y'], {
+      log: (m) => capLogs.push(m),
+    });
+    expect(capCode).toBe(0);
+    expect(capLogs.join('\n')).toContain('mobile:sync');
+
+    const capPkg = JSON.parse(fs.readFileSync(path.join(capDir, 'package.json'), 'utf8'));
+    expect(capPkg.dependencies['@capacitor/core']).toBeTruthy();
+    expect(capPkg.devDependencies['@capacitor/cli']).toBeTruthy();
+    expect(capPkg.scripts['mobile:android']).toContain('cap open android');
+    expect(capPkg.scripts['mobile:ios']).toContain('cap open ios');
+    expect(fs.readFileSync(path.join(capDir, 'capacitor.config.ts'), 'utf8')).toContain(
+      "webDir: 'dist'"
+    );
+    expect(fs.readFileSync(path.join(capDir, 'index.html'), 'utf8')).toContain(
+      'viewport-fit=cover'
+    );
+    expect(
+      fs.readFileSync(path.join(capDir, 'public/icon.png')).subarray(0, 8).equals(pngMagic)
+    ).toBe(true);
   });
 
   it('scaffolds a new Sea project with .sea and .prettierrc and passes `sea check` & `sea lint` cleanly', async () => {
@@ -422,10 +561,12 @@ let count=state(0)
       expect(logs.join('\n')).toContain('scope: @sea-fr');
 
       const pkg = JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8'));
-      expect(pkg.devDependencies['@sea-fr/cli']).toBe('^0.1.1');
-      expect(pkg.devDependencies['@sea-fr/types']).toBe('^0.1.1');
-      expect(pkg.devDependencies['@sea-fr/vite-plugin']).toBe('^0.1.1');
-      expect(pkg.devDependencies['@sea-fr/prettier-plugin-sea']).toBe('^0.1.1');
+      const expectedRange = `^${SEA_TEMPLATE_VERSION}`;
+      expect(pkg.version).toBe(SEA_TEMPLATE_VERSION);
+      expect(pkg.devDependencies['@sea-fr/cli']).toBe(expectedRange);
+      expect(pkg.devDependencies['@sea-fr/types']).toBe(expectedRange);
+      expect(pkg.devDependencies['@sea-fr/vite-plugin']).toBe(expectedRange);
+      expect(pkg.devDependencies['@sea-fr/prettier-plugin-sea']).toBe(expectedRange);
       expect(pkg.devDependencies['prettier-plugin-sea']).toBeUndefined();
       expect(Object.keys(pkg.dependencies).some((d) => d.startsWith('@sea/'))).toBe(false);
 
@@ -439,16 +580,43 @@ let count=state(0)
       expect(viteConfig).toContain("import sea from '@sea-fr/vite-plugin'");
 
       if (tpl.id === 'fullstack-auth-db') {
-        expect(pkg.dependencies['@sea-auth/seakit']).toBe('^0.1.0');
-        expect(pkg.dependencies['sea-auth']).toBe('^0.1.0');
-        expect(fs.readFileSync(path.join(projectDir, 'src/db/index.ts'), 'utf8')).toContain(
-          "from '@sea-fr/env/dynamic/private'"
+        expect(pkg.dependencies['@sea-fr/kit']).toBe(expectedRange);
+        expect(pkg.dependencies['@sea-fr/forms']).toBe(expectedRange);
+        expect(pkg.dependencies['drizzle-orm']).toBeTruthy();
+        expect(pkg.dependencies['sea-auth']).toBeUndefined();
+        expect(pkg.dependencies['@sea-auth/seakit']).toBeUndefined();
+        expect(fs.readFileSync(path.join(projectDir, 'src/lib/server/auth.ts'), 'utf8')).toContain(
+          "from '@sea-fr/kit/auth'"
+        );
+        expect(fs.readFileSync(path.join(projectDir, 'src/db/index.ts'), 'utf8')).not.toContain(
+          '@sea-fr/env'
+        );
+      }
+
+      if (tpl.id === 'fullstack-production') {
+        expect(pkg.dependencies['@sea-fr/forms']).toBe(expectedRange);
+        expect(pkg.dependencies['@sea-fr/i18n']).toBe(expectedRange);
+        expect(pkg.dependencies['@sea-fr/kit']).toBe(expectedRange);
+        expect(fs.readFileSync(path.join(projectDir, 'src/hooks.server.ts'), 'utf8')).toContain(
+          "from '@sea-fr/kit/auth'"
+        );
+        expect(fs.readFileSync(path.join(projectDir, 'src/lib/server/db.ts'), 'utf8')).not.toContain(
+          '@sea-fr/env'
         );
       }
 
       const lintCode = await runCli(['lint', projectDir], { log: () => {}, error: () => {} });
       expect(lintCode, `Scoped template ${tpl.id} failed sea lint`).toBe(0);
     }
+
+    const prodFlagDir = path.join(dir, 'prod-shortcut');
+    const prodLogs: string[] = [];
+    const prodCode = await runCli(['create', prodFlagDir, '--production', '--scope', '@sea-fr', '-y'], {
+      log: (m) => prodLogs.push(m),
+      error: () => {},
+    });
+    expect(prodCode).toBe(0);
+    expect(prodLogs.join('\n')).toContain('Created fullstack Sea project (fullstack-production)');
   });
 
   it('runs standalone `sea-check` CLI with generateTypecheckModule, --json, --no-tsc, --emit-typecheck, and binary routing', async () => {

@@ -1,0 +1,188 @@
+<script lang="ts">
+  import { createForm } from '@sea-fr/forms';
+  import { useLoaderData } from '@sea-fr/router';
+  import { loginSchema, registerSchema } from '../lib/schemas';
+  import type { PageData } from './$types';
+
+  const data = derive(() => useLoaderData<PageData>());
+  let authMode = state<'login' | 'register'>('login');
+
+  const loginForm = createForm({
+    schema: loginSchema,
+    initialValues: { email: '', password: '' },
+    validateOn: 'blur',
+    action: '?/login',
+  });
+
+  const registerForm = createForm({
+    schema: registerSchema,
+    initialValues: { name: '', email: '', password: '' },
+    validateOn: 'blur',
+    action: '?/register',
+  });
+
+  const loginEmail = loginForm.field<string>('email');
+  const loginPassword = loginForm.field<string>('password');
+
+  const regName = registerForm.field<string>('name');
+  const regEmail = registerForm.field<string>('email');
+  const regPassword = registerForm.field<string>('password');
+</script>
+
+<template>
+  <section class="max-w-md space-y-4">
+    <div class="flex gap-2">
+      <button
+        type="button"
+        onclick={() => (authMode = 'login')}
+        class="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 cursor-pointer"
+      >
+        Sign In
+      </button>
+      <button
+        type="button"
+        onclick={() => (authMode = 'register')}
+        class="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 cursor-pointer"
+      >
+        Create Account
+      </button>
+    </div>
+
+    {#if data.userCount === 0}
+      <p
+        class="rounded-lg border border-cyan-800 bg-cyan-950/40 px-3 py-2 text-xs text-cyan-200"
+      >
+        No users in Drizzle yet. Switch to Create Account to register the first admin user.
+      </p>
+    {/if}
+
+    {#if authMode === 'login'}
+      <form
+        method="post"
+        action="?/login"
+        use:loginForm.enhance
+        class="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 space-y-4"
+      >
+        <h1 class="text-xl font-bold text-white">Sign In</h1>
+
+        <div class="space-y-1">
+          <label class="block text-xs text-slate-300" for="login-email">
+            Email
+          </label>
+          <input
+            id="login-email"
+            name="email"
+            type="email"
+            use:loginEmail.input
+            placeholder="ada@example.com"
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          />
+          {#if loginEmail.error()}
+            <p class="text-xs text-red-400">{loginEmail.error()}</p>
+          {/if}
+        </div>
+
+        <div class="space-y-1">
+          <label class="block text-xs text-slate-300" for="login-password">
+            Password
+          </label>
+          <input
+            id="login-password"
+            name="password"
+            type="password"
+            use:loginPassword.input
+            placeholder="Minimum 8 characters"
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          />
+          {#if loginPassword.error()}
+            <p class="text-xs text-red-400">{loginPassword.error()}</p>
+          {/if}
+        </div>
+
+        {#if loginForm.formError()}
+          <p class="text-xs text-red-400">{loginForm.formError()}</p>
+        {/if}
+
+        <button
+          type="submit"
+          disabled={loginForm.isSubmitting()}
+          class="w-full rounded-lg bg-cyan-500 hover:bg-cyan-400 py-2 text-sm font-semibold text-slate-950 cursor-pointer"
+        >
+          Sign In
+        </button>
+      </form>
+    {:else}
+      <form
+        method="post"
+        action="?/register"
+        use:registerForm.enhance
+        class="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 space-y-4"
+      >
+        <h1 class="text-xl font-bold text-white">Create Account</h1>
+
+        <div class="space-y-1">
+          <label class="block text-xs text-slate-300" for="reg-name">
+            Full Name
+          </label>
+          <input
+            id="reg-name"
+            name="name"
+            type="text"
+            use:regName.input
+            placeholder="Ada Lovelace"
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          />
+          {#if regName.error()}
+            <p class="text-xs text-red-400">{regName.error()}</p>
+          {/if}
+        </div>
+
+        <div class="space-y-1">
+          <label class="block text-xs text-slate-300" for="reg-email">
+            Email
+          </label>
+          <input
+            id="reg-email"
+            name="email"
+            type="email"
+            use:regEmail.input
+            placeholder="ada@example.com"
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          />
+          {#if regEmail.error()}
+            <p class="text-xs text-red-400">{regEmail.error()}</p>
+          {/if}
+        </div>
+
+        <div class="space-y-1">
+          <label class="block text-xs text-slate-300" for="reg-password">
+            Password
+          </label>
+          <input
+            id="reg-password"
+            name="password"
+            type="password"
+            use:regPassword.input
+            placeholder="Minimum 8 characters"
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          />
+          {#if regPassword.error()}
+            <p class="text-xs text-red-400">{regPassword.error()}</p>
+          {/if}
+        </div>
+
+        {#if registerForm.formError()}
+          <p class="text-xs text-red-400">{registerForm.formError()}</p>
+        {/if}
+
+        <button
+          type="submit"
+          disabled={registerForm.isSubmitting()}
+          class="w-full rounded-lg bg-cyan-500 hover:bg-cyan-400 py-2 text-sm font-semibold text-slate-950 cursor-pointer"
+        >
+          Create Account
+        </button>
+      </form>
+    {/if}
+  </section>
+</template>

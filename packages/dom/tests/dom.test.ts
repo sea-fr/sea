@@ -1118,5 +1118,74 @@ describe('@sea/dom primitives', () => {
     dispose();
     host.remove();
   });
+
+  it('throws descriptive dev-mode guard errors naming component, template, and attribute when setAttr, listen, or bindValue receive non-Element nodes', () => {
+    const textNode = document.createTextNode('   ');
+    const commentNode = document.createComment('anchor');
+    const frag = document.createDocumentFragment();
+
+    // 1. Explicit dev metadata on setAttr, listen, bindValue
+    expect(() =>
+      setAttr(textNode as unknown as Element, 'class', 'active', {
+        component: 'ProfileCard',
+        template: '<button class={cls}>',
+      })
+    ).toThrow(/setAttr\(\).*attribute "class".*component "ProfileCard".*template: "<button class=\{cls\}>".*Text/);
+
+    expect(() =>
+      listen(commentNode, 'click', () => {}, undefined, {
+        component: 'Navbar',
+        template: '<a onclick={go}>',
+      })
+    ).toThrow(/listen\(\).*attribute "on:click".*component "Navbar".*template: "<a onclick=\{go\}>".*Comment/);
+
+    expect(() =>
+      bindValue(frag as unknown as Element, () => 'x', () => {}, {
+        component: 'SearchInput',
+        template: '<input bind:value={q} />',
+      })
+    ).toThrow(/bindValue\(\).*attribute "bind:value".*component "SearchInput".*template: "<input bind:value=\{q\} \/>".*DocumentFragment/);
+
+    // Non-object / null target
+    expect(() =>
+      setAttr(null as unknown as Element, 'href', '/docs', {
+        component: 'DocLink',
+        template: '<a href={url}>',
+      })
+    ).toThrow(/setAttr\(\).*href.*DocLink.*<a href=\{url\}>.*null/);
+
+    // 2. Automatic context propagation from mountComponent + template() without explicit devMeta
+    const host = document.createElement('div');
+    const anchor = document.createComment('');
+    host.appendChild(anchor);
+    const brokenTmpl = template('<div class="wrap"><span>ok</span></div>');
+
+    function BrokenOffsetCard() {
+      const f = brokenTmpl();
+      const wrongTextNode = document.createTextNode('oops');
+      setAttr(wrongTextNode as unknown as Element, 'data-role', 'card');
+      return f;
+    }
+
+    expect(() =>
+      createRoot(() => {
+        mountComponent(anchor, BrokenOffsetCard, {});
+      })
+    ).toThrow(/setAttr\(\).*attribute "data-role".*component "BrokenOffsetCard".*template: "<div class=\\"wrap\\"><span>ok<\/span><\/div>".*Text/);
+
+    // 3. Disabled in production mode (__SEA_DEV__ = false)
+    const g = globalThis as { __SEA_DEV__?: boolean };
+    const prevFlag = g.__SEA_DEV__;
+    g.__SEA_DEV__ = false;
+    try {
+      expect(() => setAttr(textNode as unknown as Element, 'id', 'x')).toThrow(TypeError);
+    } finally {
+      if (prevFlag === undefined) {
+        delete g.__SEA_DEV__;
+      } else {
+        g.__SEA_DEV__ = prevFlag;
+      }
+    }
+  });
 });
 

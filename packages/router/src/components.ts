@@ -11,6 +11,11 @@ import {
 } from '@sea/dom';
 import type { SeaComponent } from '@sea/types';
 import {
+  isRouterDevMode,
+  renderDevRouteErrorElement,
+  type RouteErrorDevContext,
+} from './dev';
+import {
   actionData,
   currentRoute,
   getActiveRouter,
@@ -68,7 +73,14 @@ function createDefaultNotFoundView(router: Router): SeaComponent<Record<string, 
   };
 }
 
-function defaultErrorComponent(err: unknown, reset: () => void): HTMLElement {
+function defaultErrorComponent(
+  err: unknown,
+  reset: () => void,
+  ctx?: RouteErrorDevContext
+): HTMLElement {
+  if (isRouterDevMode()) {
+    return renderDevRouteErrorElement(err, reset, ctx);
+  }
   const container = document.createElement('div');
   container.className = 'sea-router-error';
   const heading = document.createElement('h2');
@@ -181,7 +193,25 @@ function renderLevel(
     if (resolved.errorBoundary) {
       return resolved.errorBoundary({ error: err, reset: handleReset });
     }
-    return defaultErrorComponent(err, handleReset);
+    const phase: RouteErrorDevContext['phase'] =
+      initialTransitionErr != null && err === initialTransitionErr
+        ? 'loader/guard'
+        : depth < resolved.layouts.length
+          ? 'layout'
+          : 'page';
+    const targetComp =
+      phase === 'layout' ? resolved.layouts[depth] : resolved.component;
+    const targetEntry =
+      phase === 'layout' ? errMatch.route.layoutChain[depth] : errMatch.route.component;
+
+    return defaultErrorComponent(err, handleReset, {
+      routePath: errMatch.route.fullPath,
+      fullPath: errFullPath,
+      phase,
+      component: targetComp,
+      componentId: targetEntry?.id,
+      sourceFile: targetEntry?.sourceFile,
+    });
   };
 
   const hydrateScope = getHydrationScope();
@@ -340,20 +370,28 @@ export function Link(props: LinkProps, slots?: SlotsMap): HTMLAnchorElement {
     rawTarget.startsWith('//') ||
     rawTarget.startsWith('mailto:') ||
     rawTarget.startsWith('tel:');
+  const trimmedTarget = rawTarget.trim();
+  const isHashOnly = !isExternal && trimmedTarget.startsWith('#');
 
   const base = router ? router.base : '/';
   let targetPath = rawTarget;
 
-  if (!isExternal && rawTarget) {
+  if (!isExternal && rawTarget && !isHashOnly) {
     targetPath = buildPath(rawTarget, {
       params: props.params,
       query: props.query,
       hash: props.hash,
     });
+  } else if (isHashOnly) {
+    targetPath = props.hash
+      ? props.hash.startsWith('#')
+        ? props.hash
+        : `#${props.hash}`
+      : trimmedTarget;
   }
 
   let hrefVal = targetPath;
-  if (!isExternal && router && base !== '/') {
+  if (!isExternal && !isHashOnly && router && base !== '/') {
     if (!hrefVal.startsWith(base)) {
       const cleanBase = base.replace(/\/+$/, '');
       const cleanPath = hrefVal.startsWith('/') ? hrefVal : `/${hrefVal}`;
@@ -374,7 +412,8 @@ export function Link(props: LinkProps, slots?: SlotsMap): HTMLAnchorElement {
     new Set([
       'to', 'href', 'params', 'query', 'hash', 'replace', 'class',
       'activeClass', 'exactActiveClass', 'ariaCurrent', 'prefetch',
-      'viewTransition', 'target', 'rel', 'download', 'title', 'id', 'style', 'children',
+      'viewTransition', 'target', 'rel', 'download', 'title', 'id', 'style',
+      'scroll', 'scrollBehavior', 'children',
     ]),
     slots,
     'sea-link-slot'
@@ -392,34 +431,39 @@ export function Link(props: LinkProps, slots?: SlotsMap): HTMLAnchorElement {
         .navigate(targetPath, {
           replace: props.replace,
           viewTransition: props.viewTransition,
+          scroll: props.scroll,
+          scrollBehavior: props.scrollBehavior,
         })
         .catch(() => {});
     });
 
-    if (props.prefetch === 'mount') {
-      void router.prefetch(targetPath);
-    } else if (props.prefetch === 'hover') {
-      const onHover = () => {
+    if (!isHashOnly) {
+      if (props.prefetch === 'mount') {
         void router.prefetch(targetPath);
-      };
-      a.addEventListener('mouseenter', onHover, { once: true });
-      a.addEventListener('focus', onHover, { once: true });
+      } else if (props.prefetch === 'hover') {
+        const onHover = () => {
+          void router.prefetch(targetPath);
+        };
+        a.addEventListener('mouseenter', onHover, { once: true });
+        a.addEventListener('focus', onHover, { once: true });
+      }
     }
 
     const activeClass = props.activeClass ?? 'router-link-active';
     const exactActiveClass = props.exactActiveClass ?? 'router-link-exact-active';
     const baseClass = props.class ?? '';
-    const parsedTarget = parseLocation(targetPath, base);
+    const parsedTarget = isHashOnly ? null : parseLocation(targetPath, base);
 
     effect(() => {
       const current = router.currentRoute();
       const currentPath = current.location.pathname;
-      const targetPathname = parsedTarget.pathname;
-
-      const isExact = currentPath === targetPathname;
-      const isActive =
-        isExact ||
-        (targetPathname !== '/' && currentPath.startsWith(`${targetPathname}/`));
+      const isExact = isHashOnly
+        ? current.location.hash === targetPath
+        : currentPath === parsedTarget!.pathname;
+      const isActive = isHashOnly
+        ? isExact
+        : isExact ||
+          (parsedTarget!.pathname !== '/' && currentPath.startsWith(`${parsedTarget!.pathname}/`));
 
       const classes = new Set(baseClass.split(/\s+/).filter(Boolean));
       if (isActive && activeClass) {

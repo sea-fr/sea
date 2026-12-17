@@ -22,8 +22,10 @@ import {
   type ScaffoldResult,
 } from './scaffold';
 import {
+  normalizeDeployPreset,
   resolveTemplateId,
   STARTER_TEMPLATES,
+  type DeployPreset,
   type SeaArchitectureMode,
   type StarterTemplateId,
   type StarterTemplateMeta,
@@ -51,15 +53,19 @@ export {
   type ScaffoldResult,
 } from './scaffold';
 export {
+  buildTemplateAssets,
   buildTemplateFiles,
   DEFAULT_CANONICAL_SCOPE,
   DEFAULT_PUBLIC_SCOPE,
   detectCliPackageScope,
+  generatePngIconBytes,
+  normalizeDeployPreset,
   normalizePackageScope,
   resolveTemplateId,
   rewriteTemplatePackageScope,
   STARTER_TEMPLATES,
   type BuildTemplateOptions,
+  type DeployPreset,
   type SeaArchitectureMode,
   type StarterTemplateId,
   type StarterTemplateMeta,
@@ -86,6 +92,7 @@ export interface ParsedCliArgs {
   adapter?: AdapterChoice;
   mode?: SeaArchitectureMode;
   template?: string;
+  deploy?: DeployPreset;
   scope?: string;
   yes: boolean;
   strict: boolean;
@@ -135,11 +142,20 @@ Commands:
 Create Options:
   -m, --mode <mode>          Architecture mode: spa | fullstack
   -t, --template <id>        Starter template id:
-                             SPA:       spa, spa-tailwind, spa-dashboard
-                             Fullstack: fullstack, fullstack-tailwind, fullstack-auth-db
+                             SPA:       spa, spa-tailwind, spa-dashboard, spa-pwa, spa-capacitor
+                             Fullstack: fullstack, fullstack-tailwind, fullstack-auth-db,
+                                        fullstack-docker, fullstack-cloudflare, fullstack-node,
+                                        fullstack-production
+  -d, --deploy <target>      Production deploy adapter overlay: docker | cloudflare | node | auto
   --tailwind                 Shortcut for Tailwind CSS v4 variant in chosen mode
   --dashboard                Shortcut for spa-dashboard starter
+  --pwa                      Shortcut for spa-pwa (offline-first Progressive Web App)
+  --capacitor, --mobile      Shortcut for spa-capacitor (iOS & Android wrapper)
+  --docker                   Shortcut for Docker production deploy preset
+  --cloudflare               Shortcut for Cloudflare Pages / Workers deploy preset
+  --node                     Shortcut for standalone Node.js server deploy preset
   --auth-db                  Shortcut for fullstack-auth-db (Sea Auth + Drizzle ORM)
+  --production, --prod       Shortcut for fullstack-production (Kit Auth + Forms + i18n + SQLite)
   --scope <scope>            Package scope for generated deps (default: auto-detected from CLI, e.g. @sea-fr)
   -y, --yes                  Skip interactive prompts and use resolved defaults
 
@@ -197,6 +213,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   let adapter: AdapterChoice | undefined;
   let mode: SeaArchitectureMode | undefined;
   let template: string | undefined;
+  let deploy: DeployPreset | undefined;
   let scope: string | undefined;
   let yes = false;
   let strict = false;
@@ -222,6 +239,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
         adapter,
         mode,
         template,
+        deploy,
         scope,
         yes,
         strict,
@@ -246,6 +264,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
         adapter,
         mode,
         template,
+        deploy,
         scope,
         yes,
         strict,
@@ -295,6 +314,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       template = argv[++i]!;
     } else if (arg.startsWith('--template=')) {
       template = arg.slice('--template='.length);
+    } else if ((arg === '--deploy' || arg === '-d') && argv[i + 1]) {
+      deploy = normalizeDeployPreset(argv[++i]);
+    } else if (arg.startsWith('--deploy=')) {
+      deploy = normalizeDeployPreset(arg.slice('--deploy='.length));
     } else if (arg === '--scope' && argv[i + 1]) {
       scope = argv[++i]!.trim();
     } else if (arg.startsWith('--scope=')) {
@@ -303,8 +326,21 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       template = 'tailwind';
     } else if (arg === '--dashboard') {
       template = 'spa-dashboard';
+    } else if (arg === '--pwa') {
+      template = 'spa-pwa';
+    } else if (arg === '--capacitor' || arg === '--mobile') {
+      template = 'spa-capacitor';
+    } else if (arg === '--docker') {
+      deploy = 'docker';
+    } else if (arg === '--cloudflare') {
+      deploy = 'cloudflare';
+    } else if (arg === '--node') {
+      deploy = 'node';
     } else if (arg === '--auth-db') {
       template = 'fullstack-auth-db';
+    } else if (arg === '--production' || arg === '--prod') {
+      mode = 'fullstack';
+      template = 'fullstack-production';
     } else if (arg === '-y' || arg === '--yes') {
       yes = true;
     } else if (arg === '--strict') {
@@ -356,6 +392,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     adapter,
     mode,
     template,
+    deploy,
     scope,
     yes,
     strict,
@@ -552,8 +589,22 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
 
     let mode = args.mode;
     let template = args.template;
+    const deploy = args.deploy;
 
     try {
+      if (!template && deploy && mode !== 'spa') {
+        if (deploy === 'docker') {
+          template = 'fullstack-docker';
+          mode = 'fullstack';
+        } else if (deploy === 'cloudflare') {
+          template = 'fullstack-cloudflare';
+          mode = 'fullstack';
+        } else if (deploy === 'node') {
+          template = 'fullstack-node';
+          mode = 'fullstack';
+        }
+      }
+
       if (!args.yes && !template && promptFn) {
         const picked = await resolveInteractiveCreateOptions(args, promptFn, log);
         mode = picked.mode;
@@ -563,11 +614,13 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
       const result = scaffoldProjectDetailed(args.target, {
         mode,
         template,
+        deploy,
         scope: args.scope,
       });
 
+      const deployNote = result.deploy ? `, deploy: ${result.deploy}` : '';
       log(
-        `Created ${result.mode} Sea project (${result.templateId}) in ${result.targetDir} (${result.files.length} files, scope: ${result.scope}).`
+        `Created ${result.mode} Sea project (${result.templateId}) in ${result.targetDir} (${result.files.length} files, scope: ${result.scope}${deployNote}).`
       );
       log(
         [
@@ -575,9 +628,24 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
           `  cd ${args.target}`,
           '  npm install',
           ...(result.templateId === 'fullstack-auth-db'
-            ? ['  cp .env.example .env', '  npm run auth:schema && npm run db:generate && npm run db:migrate']
+            ? [
+                '  cp .env.example .env',
+                '  npm run auth:schema && npm run db:generate && npm run db:migrate',
+              ]
             : []),
-          '  npm run dev',
+          ...(result.templateId === 'spa-capacitor'
+            ? [
+                '  npm run mobile:add:android   # and/or npm run mobile:add:ios',
+                '  npm run mobile:sync',
+              ]
+            : []),
+          ...(result.deploy === 'docker'
+            ? ['  npm run docker:build && npm run docker:run']
+            : result.deploy === 'cloudflare'
+              ? ['  npm run build && npm run cf:dev']
+              : result.deploy === 'node'
+                ? ['  npm run build && npm start']
+                : ['  npm run dev']),
         ].join('\n')
       );
       return 0;

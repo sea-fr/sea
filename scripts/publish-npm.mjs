@@ -60,11 +60,9 @@ export function parseNpmArgs(argv) {
       const next = argv[i + 1];
       if (next && !next.startsWith('-')) {
         prerelease = argv[++i];
-      } else {
-        prerelease = `staging.${formatUtcTimestamp()}`;
       }
     } else if (arg.startsWith('--prerelease=')) {
-      prerelease = arg.slice('--prerelease='.length) || `staging.${formatUtcTimestamp()}`;
+      prerelease = arg.slice('--prerelease='.length);
     }
   }
 

@@ -27,6 +27,9 @@ export const PACKAGE_ORDER = [
   'language-server',
   'testing',
   'devtools',
+  'motion',
+  'forms',
+  'i18n',
 ];
 
 export function parseArgs(argv) {

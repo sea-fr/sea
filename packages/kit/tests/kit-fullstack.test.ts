@@ -847,6 +847,183 @@ describe('@sea/kit — Handler, Form Actions, Endpoints, SSG Prerender & Multi-R
     // init() executed exactly once across all handled requests
     expect(initCount).toBe(1);
   });
+
+  it('streams deferred loader promises out-of-order via __SEA_DEFER_BUS__, respects stream/hydration route exports, islandScripts, and HEAD', async () => {
+    const { ssrAwait } = await import('@sea/server');
+    const { ssrIsland } = await import('@sea/server/islands');
+    const { readHydrationState } = await import('@sea/router');
+
+    const fastPromise = new Promise<{ users: number }>((r) =>
+      setTimeout(() => r({ users: 128 }), 5)
+    );
+    const slowPromise = new Promise<{ revenue: number }>((r) =>
+      setTimeout(() => r({ revenue: 9900 }), 40)
+    );
+    const failedPromise = new Promise<string>((_, rej) =>
+      setTimeout(() => rej(new Error('Metrics offline')), 12)
+    );
+
+    const manifest: ServerManifest = {
+      version: 1,
+      base: '/',
+      routes: [
+        {
+          id: 'analytics_stream',
+          fullPath: '/analytics',
+          segments: [{ raw: 'analytics', kind: 'static' }],
+          score: 1000,
+          isIndex: false,
+          isCatchAll: false,
+          isNotFound: false,
+          layoutChain: [],
+          guardChain: [],
+          meta: { title: 'Analytics Dashboard' },
+          component: {
+            kind: 'sync',
+            id: 'analytics_comp',
+            component: ((props: { data?: Record<string, unknown> }) => {
+              const slow = (props.data?.slowFeed ?? slowPromise) as Promise<{ revenue: number }>;
+              const islandHtml = ssrIsland(
+                'RevenueChart',
+                () => '<canvas data-chart="1"></canvas>',
+                { currency: 'IDR' },
+                { strategy: 'interaction', priority: 'high' }
+              );
+              const streamedSection = ssrAwait(slow, {
+                pending: () => '<p class="sk">Loading feed...</p>',
+                then: (val) => `<p class="feed">Rev:${val.revenue}</p>`,
+              });
+              return `<main>${islandHtml}${streamedSection}</main>`;
+            }) as unknown as (props: Record<string, unknown>) => Node,
+          },
+          loadServer: async () => ({
+            hydration: 'selective',
+            stream: {
+              enabled: true,
+              timeoutMs: 500,
+              timeoutBehavior: 'boundary-fallback',
+            },
+            load: async () => ({
+              title: 'Live Metrics',
+              fastMetric: fastPromise,
+              nested: {
+                slowFeed: slowPromise,
+                failedFeed: failedPromise,
+              },
+            }),
+          }),
+        },
+        {
+          id: 'buffered_page',
+          fullPath: '/buffered',
+          segments: [{ raw: 'buffered', kind: 'static' }],
+          score: 1000,
+          isIndex: false,
+          isCatchAll: false,
+          isNotFound: false,
+          layoutChain: [],
+          guardChain: [],
+          meta: { title: 'Buffered Route' },
+          component: {
+            kind: 'sync',
+            id: 'buffered_comp',
+            component: (() => {
+              const p = new Promise<string>((r) => setTimeout(() => r('Done Buffered'), 10));
+              return `<div>${ssrAwait(p, {
+                pending: () => '<span>Wait...</span>',
+                then: (v) => `<strong>${v}</strong>`,
+              })}</div>` as unknown as Node;
+            }) as unknown as () => Node,
+          },
+          loadServer: async () => ({
+            stream: false,
+            load: async () => ({ mode: 'buffered' }),
+          }),
+        },
+      ],
+      endpoints: [],
+    };
+
+    const shellEvents: string[] = [];
+    const handler = createSeaHandler(manifest, {
+      clientScript: '/assets/app.js',
+      islandScripts: {
+        RevenueChart: '/assets/revenue-chart.js',
+      },
+      onShellReady: () => shellEvents.push('shell'),
+      onAllReady: () => shellEvents.push('all'),
+    });
+
+    // 1. Streaming route with selective hydration & deferred loader promises
+    const res = await handler(new Request('http://localhost/analytics'));
+    expect(res.status).toBe(200);
+    expect(res.body).not.toBeNull();
+
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    const chunks: string[] = [];
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    const rest = decoder.decode();
+    if (rest) chunks.push(rest);
+    const html = chunks.join('');
+
+    expect(shellEvents).toEqual(['shell', 'all']);
+    expect(chunks.length).toBeGreaterThanOrEqual(4);
+    expect(html).toContain('<link rel="modulepreload" href="/assets/revenue-chart.js" />');
+    expect(html).toContain('id="app" data-sea-hydration="selective"');
+    expect(html).toContain('<script type="application/json" id="__SEA_ISLANDS__">');
+    expect(html).toContain('"name":"RevenueChart"');
+    expect(html).toContain('window.__SEA_DEFER_BUS__');
+    expect(html).toContain('"__seaDefer"');
+    expect(html).toContain('Rev:9900');
+
+    // Out-of-order check: fastMetric resolution script appears before slowFeed resolution script
+    const fastResolveIdx = html.indexOf('{"users":128}');
+    const slowResolveIdx = html.indexOf('{"revenue":9900}');
+    expect(fastResolveIdx).toBeGreaterThan(-1);
+    expect(slowResolveIdx).toBeGreaterThan(-1);
+    expect(fastResolveIdx).toBeLessThan(slowResolveIdx);
+
+    // Execute inline <script> chunks against a simulated window object to verify readHydrationState() revival
+    const fakeWindow: Record<string, unknown> = {};
+    const scriptMatches = html.matchAll(/<script(?:\s+nonce="[^"]*")?>([\s\S]*?)<\/script>/g);
+    for (const m of scriptMatches) {
+      const code = m[1] ?? '';
+      if (!code.trim() || code.includes('window.__SEA_SWAP__')) continue;
+      new Function('window', code)(fakeWindow);
+    }
+
+    const hydratedState = readHydrationState(fakeWindow as unknown as Window);
+    expect(hydratedState).toBeDefined();
+    const hData = hydratedState!.data as {
+      title: string;
+      fastMetric: Promise<{ users: number }>;
+      nested: {
+        slowFeed: Promise<{ revenue: number }>;
+        failedFeed: Promise<unknown>;
+      };
+    };
+    expect(hData.title).toBe('Live Metrics');
+    await expect(hData.fastMetric).resolves.toEqual({ users: 128 });
+    await expect(hData.nested.slowFeed).resolves.toEqual({ revenue: 9900 });
+    await expect(hData.nested.failedFeed).rejects.toMatchObject({ message: 'Metrics offline' });
+
+    // 2. Buffered route (`export const stream = false`) returns complete HTML cleanly
+    const bufferedRes = await handler(new Request('http://localhost/buffered'));
+    expect(bufferedRes.status).toBe(200);
+    const bufferedHtml = await bufferedRes.text();
+    expect(bufferedHtml).toContain('Done Buffered');
+
+    // 3. HEAD request returns headers with empty body cleanly without leaking router state
+    const headRes = await handler(new Request('http://localhost/analytics', { method: 'HEAD' }));
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get('content-type')).toContain('text/html');
+    expect(await headRes.text()).toBe('');
+  });
 });
 
 

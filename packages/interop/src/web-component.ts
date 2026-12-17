@@ -1,5 +1,5 @@
-import { signal, type Signal } from '@sea/reactivity';
-import { mount, type ComponentFn, type MountedApp } from '@sea/runtime';
+import { effect, onCleanup, signal, untrack, type Signal } from '@sea/reactivity';
+import { mount, type ComponentFn, type MountedApp, type SlotsMap } from '@sea/runtime';
 
 export interface DefineSeaElementOptions<P extends Record<string, unknown> = Record<string, unknown>> {
   /** Prop names bridged between element attributes/properties and Sea component props. */
@@ -214,4 +214,155 @@ export function defineSeaElement<P extends Record<string, unknown> = Record<stri
   }
 
   return SeaCustomElement as unknown as SeaCustomElementClass;
+}
+
+export interface AdaptCustomElementOptions<P extends object = Record<string, unknown>> {
+  /** Prop names assigned as JS properties on the custom element rather than HTML attributes. */
+  properties?: ReadonlyArray<Extract<keyof P, string>>;
+  /** Explicit CustomEvent names mapped from `on<Event>` callback props (preserving casing/hyphens). */
+  events?: ReadonlyArray<string>;
+  /** Convert camelCase attribute prop names to kebab-case. Defaults to `true`. */
+  kebabCaseAttributes?: boolean;
+  /** Project default Sea `<slot>` children inside the custom element. Defaults to `true`. */
+  renderDefaultSlot?: boolean;
+}
+
+function resolveEventName(propKey: string, explicitEvents: ReadonlyArray<string>): string | null {
+  if (propKey.startsWith('on:') && propKey.length > 3) {
+    return propKey.slice(3);
+  }
+  if (!propKey.startsWith('on') || propKey.length <= 2) {
+    return null;
+  }
+  const suffix = propKey.slice(2);
+  const lowerSuffix = suffix.toLowerCase();
+  const kebabSuffix = toKebabCase(suffix);
+  for (const ev of explicitEvents) {
+    const norm = ev.toLowerCase();
+    if (norm === lowerSuffix || norm === kebabSuffix) {
+      return ev;
+    }
+  }
+  return lowerSuffix;
+}
+
+/**
+ * Wraps any external Custom Element / Web Component tag into a typed Sea component
+ * with reactive property/attribute syncing and `on<Event>` listener bridging.
+ */
+export function adaptCustomElement<P extends object = Record<string, unknown>>(
+  tagName: string,
+  options: AdaptCustomElementOptions<P> = {}
+): ComponentFn<P> {
+  const propSet = new Set<string>(options.properties ?? []);
+  const explicitEvents = options.events ?? [];
+  const kebabAttrs = options.kebabCaseAttributes ?? true;
+  const renderSlot = options.renderDefaultSlot ?? true;
+
+  return (props: P, slots?: SlotsMap): Node => {
+    const el = document.createElement(tagName);
+    const activeListeners = new Map<string, EventListener>();
+    const prevAttrs = new Set<string>();
+
+    if (renderSlot && slots?.default) {
+      const slotContent = untrack(() => slots.default?.());
+      if (slotContent) {
+        el.appendChild(slotContent);
+      }
+    }
+
+    effect(() => {
+      const nextAttrs = new Set<string>();
+      const seenEventKeys = new Set<string>();
+
+      for (const key of Object.keys(props)) {
+        const val = (props as Record<string, unknown>)[key];
+        const eventName = resolveEventName(key, explicitEvents);
+
+        if (eventName && (typeof val === 'function' || activeListeners.has(eventName))) {
+          seenEventKeys.add(eventName);
+          const prevFn = activeListeners.get(eventName);
+          if (prevFn !== val) {
+            if (prevFn) {
+              el.removeEventListener(eventName, prevFn);
+              activeListeners.delete(eventName);
+            }
+            if (typeof val === 'function') {
+              const listener = val as EventListener;
+              el.addEventListener(eventName, listener);
+              activeListeners.set(eventName, listener);
+            }
+          }
+          continue;
+        }
+
+        if (key === 'style') {
+          if (typeof val === 'string') {
+            el.setAttribute('style', val);
+          } else if (val && typeof val === 'object') {
+            Object.assign(el.style, val);
+          } else {
+            el.removeAttribute('style');
+          }
+          continue;
+        }
+
+        if (key === 'class' || key === 'className') {
+          if (val) {
+            el.setAttribute('class', String(val));
+          } else {
+            el.removeAttribute('class');
+          }
+          continue;
+        }
+
+        if (
+          propSet.has(key) ||
+          (typeof val === 'object' && val !== null) ||
+          typeof val === 'function' ||
+          (key in el && typeof val !== 'string')
+        ) {
+          (el as unknown as Record<string, unknown>)[key] = val;
+          continue;
+        }
+
+        const attrName = kebabAttrs ? toKebabCase(key) : key;
+        if (val === null || val === undefined || val === false) {
+          el.removeAttribute(attrName);
+        } else if (val === true) {
+          el.setAttribute(attrName, '');
+          nextAttrs.add(attrName);
+        } else {
+          el.setAttribute(attrName, String(val));
+          nextAttrs.add(attrName);
+        }
+      }
+
+      for (const oldAttr of prevAttrs) {
+        if (!nextAttrs.has(oldAttr)) {
+          el.removeAttribute(oldAttr);
+        }
+      }
+      prevAttrs.clear();
+      for (const attr of nextAttrs) {
+        prevAttrs.add(attr);
+      }
+
+      for (const [ev, listener] of Array.from(activeListeners.entries())) {
+        if (!seenEventKeys.has(ev)) {
+          el.removeEventListener(ev, listener);
+          activeListeners.delete(ev);
+        }
+      }
+    });
+
+    onCleanup(() => {
+      for (const [ev, listener] of activeListeners) {
+        el.removeEventListener(ev, listener);
+      }
+      activeListeners.clear();
+    });
+
+    return el;
+  };
 }

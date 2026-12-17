@@ -1,8 +1,9 @@
-import { escapeAttr, escapeHtml, isVoidElement } from '@sea/shared';
+import { escapeAttr, escapeHtml, isVoidElement, normalizeHtmlEntities } from '@sea/shared';
 import MagicString from 'magic-string';
 import { rewriteEachSignalsInCode, type DomCodegenOptions, type DomCodegenOutput } from './codegen-dom';
 import { scopeAttributeName } from './css-scoper';
 import { buildAccurateSourceMap } from './sourcemap';
+import { extractPatternIdentifiers } from './script-analyzer';
 import type {
   AttributeNode,
   ClassDirectiveNode,
@@ -27,6 +28,7 @@ export function generateSsrCode(options: DomCodegenOptions): DomCodegenOutput {
     template,
     eachLocals,
     sourceMaps = true,
+    dev = false,
   } = options;
 
   const serverHelpers = new Set<string>([
@@ -153,9 +155,13 @@ export function generateSsrCode(options: DomCodegenOptions): DomCodegenOutput {
     return `{ ${entries.join(', ')} }`;
   }
 
-  function compileRenderFn(children: TemplateChild[], fnArgs = ''): string {
+  function compileRenderFn(
+    children: TemplateChild[],
+    fnArgs = '',
+    preambleLines: string[] = []
+  ): string {
     const outVar = `_out${outVarCounter++}`;
-    const lines: string[] = [`let ${outVar} = "";`];
+    const lines: string[] = [`let ${outVar} = "";`, ...preambleLines];
     let literalBuf = '';
 
     const flushLiteral = (): void => {
@@ -178,7 +184,7 @@ export function generateSsrCode(options: DomCodegenOptions): DomCodegenOutput {
         }
 
         if (node.kind === 'text') {
-          literalBuf += escapeHtml(node.value);
+          literalBuf += escapeHtml(normalizeHtmlEntities(node.value));
           continue;
         }
 
@@ -228,8 +234,24 @@ export function generateSsrCode(options: DomCodegenOptions): DomCodegenOutput {
         if (node.kind === 'each') {
           serverHelpers.add('ssrEach');
           const sourceCode = exprCode(node.source);
-          const bodyArgs = node.index ? `${node.item}, ${node.index}` : node.item;
-          const bodyFn = compileRenderFn(node.children, bodyArgs);
+          const isPattern = node.item.trim().startsWith('[') || node.item.trim().startsWith('{');
+          let bodyArgs = node.index ? `${node.item}, ${node.index}` : node.item;
+          const preambleLines: string[] = [];
+
+          if (isPattern) {
+            const rawItemVar = `_item${outVarCounter++}`;
+            bodyArgs = node.index ? `${rawItemVar}, ${node.index}` : rawItemVar;
+            const boundNames = extractPatternIdentifiers(node.item);
+            const fallback = node.item.trim().startsWith('[') ? '[]' : '{}';
+            serverHelpers.add('computed');
+            for (const name of boundNames) {
+              preambleLines.push(
+                `const ${name} = $$computed(() => { try { const ${node.item} = (${rawItemVar}.get()) ?? ${fallback}; return ${name}; } catch { return undefined; } });`
+              );
+            }
+          }
+
+          const bodyFn = compileRenderFn(node.children, bodyArgs, preambleLines);
           const elseFn = node.elseChildren ? compileRenderFn(node.elseChildren) : 'null';
           appendDynamic(`$$ssrEach(${sourceCode}, ${bodyFn}, ${elseFn})`);
           continue;
@@ -410,7 +432,7 @@ export function generateSsrCode(options: DomCodegenOptions): DomCodegenOutput {
                   ? ` ${prop.name}="true"`
                   : ` ${prop.name}`;
               } else if (typeof prop.value === 'string') {
-                literalBuf += ` ${prop.name}="${escapeAttr(prop.value)}"`;
+                literalBuf += ` ${prop.name}="${escapeAttr(normalizeHtmlEntities(prop.value))}"`;
               } else {
                 serverHelpers.add('ssrAttr');
                 appendDynamic(`$$ssrAttr(${JSON.stringify(prop.name)}, ${exprCode(prop.value)})`);
@@ -534,6 +556,10 @@ export function generateSsrCode(options: DomCodegenOptions): DomCodegenOutput {
     out.append('\n}\n');
   } else {
     out.append(`  return (${rootBody})();\n}\n`);
+  }
+
+  if (dev && filename) {
+    out.append(`${componentName}.__seaSource = ${JSON.stringify(filename)};\n`);
   }
 
   const code = out.toString();

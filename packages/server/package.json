@@ -1,6 +1,6 @@
 {
   "name": "@sea/server",
-  "version": "0.1.2",
+  "version": "1.0.0-rc.1",
   "description": "Server-side rendering engine with request-isolated context, XSS-safe HTML/attribute escaping, and hydration markers for the Sea framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -52,7 +52,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/shared": "0.1.2"
+    "@sea/shared": "1.0.0-rc.1"
   },
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",

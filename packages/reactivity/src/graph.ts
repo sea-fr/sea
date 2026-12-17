@@ -63,6 +63,8 @@ export interface SeaDevToolsHook {
   onComputedEvaluate(id: number, value: unknown, durationMs: number): void;
   onEffectRun(id: number, durationMs: number): void;
   onEffectDispose(id: number): void;
+  onComputedDispose?(id: number): void;
+  onSignalDispose?(id: number): void;
   onBatchStart(): void;
   onBatchEnd(): void;
   onFlush(iterations: number): void;
@@ -285,6 +287,9 @@ function isSubscriberDirty(sub: SubscriberNode): boolean {
 }
 
 function evaluateComputed<T>(node: ComputedNode<T>): void {
+  if (node.state & FLAG_DISPOSED) {
+    return;
+  }
   if (!(node.state & FLAG_INITIALIZED)) {
     node.state = (node.state & ~STATE_MASK) | DIRTY;
   } else if (!isSubscriberDirty(node)) {
@@ -452,7 +457,15 @@ export function signal<T>(
     },
   };
 
-  if (devHook) devHook.registerSignal(id, source, name, current, sig as Signal<unknown>);
+  if (devHook) {
+    devHook.registerSignal(id, source, name, current, sig as Signal<unknown>);
+    const owner = getOwner();
+    if (owner) {
+      onCleanup(() => {
+        if (devHook?.onSignalDispose) devHook.onSignalDispose(id);
+      });
+    }
+  }
   return sig;
 }
 
@@ -484,7 +497,9 @@ export function computed<T>(
 
   if (owner) {
     onCleanup(() => {
+      node.state |= FLAG_DISPOSED;
       unlinkDeps(node);
+      if (devHook?.onComputedDispose) devHook.onComputedDispose(id);
     });
   }
 

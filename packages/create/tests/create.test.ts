@@ -7,6 +7,10 @@ import { DEFAULT_PUBLIC_SCOPE, prepareCreateArgv, runCreateCli } from '@sea/crea
 import { collectWorkspacePackages, stagePackages } from '../../../scripts/prepare-publish.mjs';
 
 const tempDirs: string[] = [];
+const WORKSPACE_VERSION = JSON.parse(
+  fs.readFileSync(path.resolve(process.cwd(), 'packages/cli/package.json'), 'utf8')
+).version as string;
+const EXPECTED_RANGE = `^${WORKSPACE_VERSION}`;
 
 function makeTempDir(prefix = 'sea-create-test-'): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -63,13 +67,13 @@ describe('@sea/create / create-sea / @sea-fr/create', () => {
     expect(logs.join('\n')).toContain('scope: @sea-fr');
 
     const pkg = JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8'));
-    expect(pkg.dependencies['@sea-fr/runtime']).toBe('^0.1.1');
-    expect(pkg.dependencies['@sea-fr/kit']).toBe('^0.1.1');
-    expect(pkg.dependencies['@sea-fr/router']).toBe('^0.1.1');
-    expect(pkg.devDependencies['@sea-fr/cli']).toBe('^0.1.1');
-    expect(pkg.devDependencies['@sea-fr/types']).toBe('^0.1.1');
-    expect(pkg.devDependencies['@sea-fr/vite-plugin']).toBe('^0.1.1');
-    expect(pkg.devDependencies['@sea-fr/prettier-plugin-sea']).toBe('^0.1.1');
+    expect(pkg.dependencies['@sea-fr/runtime']).toBe(EXPECTED_RANGE);
+    expect(pkg.dependencies['@sea-fr/kit']).toBe(EXPECTED_RANGE);
+    expect(pkg.dependencies['@sea-fr/router']).toBe(EXPECTED_RANGE);
+    expect(pkg.devDependencies['@sea-fr/cli']).toBe(EXPECTED_RANGE);
+    expect(pkg.devDependencies['@sea-fr/types']).toBe(EXPECTED_RANGE);
+    expect(pkg.devDependencies['@sea-fr/vite-plugin']).toBe(EXPECTED_RANGE);
+    expect(pkg.devDependencies['@sea-fr/prettier-plugin-sea']).toBe(EXPECTED_RANGE);
     expect(pkg.devDependencies['prettier-plugin-sea']).toBeUndefined();
 
     const prettierrc = JSON.parse(fs.readFileSync(path.join(projectDir, '.prettierrc'), 'utf8'));
@@ -81,6 +85,43 @@ describe('@sea/create / create-sea / @sea-fr/create', () => {
     expect(fs.readFileSync(path.join(projectDir, 'sea.config.ts'), 'utf8')).toContain(
       "from '@sea-fr/kit/adapter-auto'"
     );
+  });
+
+  it('scaffolds deploy and mobile/PWA presets via runCreateCli with @sea-fr/* scope', async () => {
+    const dir = makeTempDir();
+
+    const cfDir = path.join(dir, 'cf-edge-app');
+    const cfCode = await runCreateCli([cfDir, '--cloudflare', '--yes'], {
+      log: () => {},
+      error: () => {},
+    });
+    expect(cfCode).toBe(0);
+    expect(fs.readFileSync(path.join(cfDir, 'sea.config.ts'), 'utf8')).toContain(
+      "from '@sea-fr/kit/adapter-cloudflare'"
+    );
+    expect(fs.existsSync(path.join(cfDir, 'wrangler.toml'))).toBe(true);
+
+    const pwaDir = path.join(dir, 'offline-app');
+    const pwaCode = await runCreateCli([pwaDir, '--pwa', '--yes'], {
+      log: () => {},
+      error: () => {},
+    });
+    expect(pwaCode).toBe(0);
+    const pwaPkg = JSON.parse(fs.readFileSync(path.join(pwaDir, 'package.json'), 'utf8'));
+    expect(pwaPkg.dependencies['@sea-fr/runtime']).toBe(EXPECTED_RANGE);
+    expect(pwaPkg.devDependencies['vite-plugin-pwa']).toBeTruthy();
+    expect(fs.existsSync(path.join(pwaDir, 'public/pwa-192x192.png'))).toBe(true);
+
+    const capDir = path.join(dir, 'pocket-app');
+    const capCode = await runCreateCli([capDir, '--capacitor', '--yes'], {
+      log: () => {},
+      error: () => {},
+    });
+    expect(capCode).toBe(0);
+    expect(fs.existsSync(path.join(capDir, 'capacitor.config.ts'))).toBe(true);
+    const capPkg = JSON.parse(fs.readFileSync(path.join(capDir, 'package.json'), 'utf8'));
+    expect(capPkg.dependencies['@sea-fr/runtime']).toBe(EXPECTED_RANGE);
+    expect(capPkg.dependencies['@capacitor/core']).toBeTruthy();
   });
 
   it('executes staged `create-sea` / `@sea-fr/create` binary end-to-end and compiles & type-checks generated @sea-fr/* app', () => {
@@ -125,7 +166,7 @@ describe('@sea/create / create-sea / @sea-fr/create', () => {
       expect(scaffoldOutput).toContain('scope: @sea-fr');
 
       const appPkg = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8'));
-      expect(appPkg.dependencies['@sea-fr/runtime']).toBe('^0.1.1');
+      expect(appPkg.dependencies['@sea-fr/runtime']).toBe(EXPECTED_RANGE);
       expect(appPkg.dependencies['@sea/runtime']).toBeUndefined();
 
       // Run staged @sea-fr/cli `check --tsc` and `build` against the staged @sea-fr/* packages

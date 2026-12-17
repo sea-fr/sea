@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "rootDirs": [
+      ".",
+      ".sea/types"
+    ],
+    "types": [
+      "@sea-fr/types/sea",
+      "@sea-fr/types/sfc"
+    ]
+  },
+  "include": [
+    "src",
+    ".sea/*.d.ts",
+    ".sea/types"
+  ]
+}

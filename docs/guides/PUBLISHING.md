@@ -1,6 +1,6 @@
 # Publishing, Changesets & Dual-Repo Sync Guide
 
-This guide documents how Sea Framework manages open-source synchronization (`https://github.com/sea-fr/sea`), 2-way Pull Request mirroring back into the private monorepo, automated PR code & security audits, Changeset release management, and publishing all **18 packages** under the **`@sea-fr/*`** scope (plus the unscoped `create-sea` initializer on npm) to **npm** and **GitHub Packages**.
+This guide documents how Sea Framework manages open-source synchronization (`https://github.com/sea-fr/sea`), 2-way Pull Request mirroring back into the private monorepo, automated PR code & security audits, Changeset release management, and publishing all **21 packages** under the **`@sea-fr/*`** scope (plus the unscoped `create-sea` initializer on npm) to **npm** and **GitHub Packages**.
 
 ---
 
@@ -8,7 +8,7 @@ This guide documents how Sea Framework manages open-source synchronization (`htt
 
 The public repository mirrors **only**:
 
-- All 18 publishable library packages under `packages/*`
+- All 21 publishable library packages under `packages/*`
 - Technical documentation (`docs/`, `README.md`, `CHANGELOG.md`, `templates/`, `editors/`, `benchmarks/`)
 - Runnable standalone examples under `examples/`
 - Open-source compliance & governance files (`LICENSE`, `NOTICE`, `GOVERNANCE.md`, `MAINTAINERS.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, `.editorconfig`, `.changeset/`, `.github/`)
@@ -79,8 +79,11 @@ npm run changeset:add -- --pkg @sea-fr/compiler,@sea-fr/cli --bump minor --summa
 # 2. Preview which packages and dependents will bump
 npm run changeset:status
 
-# 3. Apply version bumps, update internal dependencies & changelogs, rebuild all 18 packages
+# 3. Apply version bumps, update internal dependencies & changelogs, rebuild all workspace packages
 npm run changeset:version
+
+# Or bump all workspace packages + VS Code extension directly without creating .changeset markdown files
+npm run version:bump:patch            # or: npm run version:bump -- minor | 0.2.0 --dry-run
 
 # 4. Preview or publish all @sea-fr/* packages (and create-sea on npm) to npm and GitHub Releases + GitHub Packages
 npm run changeset:publish -- --dry-run
@@ -99,7 +102,7 @@ Run directly from a clone of `https://github.com/sea-fr/sea` (or via `.github/wo
 # Preview dual publish (@sea-fr/* -> npm + GitHub Packages + GitHub Release) without uploading
 npm run publish:public:dry-run
 
-# Staging publish to npm (tag: staging) + GitHub Packages + GitHub Pre-release
+# Staging publish to npm (tag: staging, clean release version) + GitHub Packages + GitHub Pre-release
 NPM_TOKEN=<npm_token> GITHUB_TOKEN=<gh_token> npm run publish:public:staging
 
 # Production publish to npm (tag: latest) + GitHub Packages + GitHub Release
@@ -113,7 +116,7 @@ GITHUB_TOKEN=<gh_token> node scripts/publish-public.mjs --prod --github-only
 Or run individual registry scripts separately:
 
 ```bash
-# Staging npm preview / staged upload (@sea-fr/*, dist-tag: staging, no 2FA during CI upload)
+# Staging npm preview / staged upload (@sea-fr/*, dist-tag: staging, clean release version without -staging.<timestamp> suffix)
 npm run publish:npm:staging:dry-run
 NPM_TOKEN=<token> npm run publish:npm:staging
 

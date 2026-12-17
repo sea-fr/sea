@@ -138,11 +138,13 @@ export type RouteComponentEntry =
       readonly kind: 'sync';
       readonly id: string;
       readonly component: SeaComponent<Record<string, unknown>>;
+      readonly sourceFile?: string;
     }
   | {
       readonly kind: 'lazy';
       readonly id: string;
       readonly load: LazyComponentLoader | LazyRouteModuleLoader;
+      readonly sourceFile?: string;
     };
 
 export type RouteErrorEntry =
@@ -150,11 +152,13 @@ export type RouteErrorEntry =
       readonly kind: 'sync';
       readonly id: string;
       readonly component: RouteErrorComponent;
+      readonly sourceFile?: string;
     }
   | {
       readonly kind: 'lazy';
       readonly id: string;
       readonly load: () => Promise<{ readonly default: RouteErrorComponent }>;
+      readonly sourceFile?: string;
     };
 
 export interface CompiledRouteRecord {
@@ -208,6 +212,9 @@ export interface SerializedRouterError {
   readonly name?: string;
   readonly code?: string;
   readonly status?: number;
+  readonly stack?: string;
+  readonly componentName?: string;
+  readonly sourceFile?: string;
 }
 
 export interface RouterHydrationState {
@@ -222,7 +229,19 @@ export interface ScrollPosition {
   readonly y: number;
 }
 
-export type ScrollRestorationMode = 'auto' | 'manual' | 'none';
+export type ScrollBehaviorMode = 'auto' | 'smooth' | 'instant';
+
+export interface ScrollOffset {
+  readonly top?: number;
+  readonly left?: number;
+}
+
+export interface ScrollRestoreOptions {
+  readonly behavior?: ScrollBehaviorMode;
+  readonly offset?: number | ScrollOffset;
+}
+
+export type ScrollRestorationMode = 'auto' | 'per-route' | 'manual' | 'none';
 
 export interface HistoryAdapter {
   readonly currentLocation: () => RouteLocation;
@@ -261,7 +280,8 @@ export interface NavigateOptions<P extends string = string> {
   readonly query?: Record<string, string | number | boolean | null | undefined>;
   readonly hash?: string;
   readonly state?: unknown;
-  readonly scroll?: ScrollPosition | false;
+  readonly scroll?: ScrollPosition | boolean;
+  readonly scrollBehavior?: ScrollBehaviorMode;
   readonly revalidate?: boolean;
   readonly viewTransition?: boolean;
 }
@@ -272,6 +292,10 @@ export interface RouterOptions {
   readonly base?: string;
   readonly history?: HistoryAdapter;
   readonly scrollRestoration?: ScrollRestorationMode;
+  readonly scrollBehavior?: ScrollBehaviorMode;
+  readonly hashScrollBehavior?: ScrollBehaviorMode;
+  readonly scrollOffset?: number | ScrollOffset;
+  readonly persistScroll?: boolean;
   readonly initialUrl?: string;
   readonly initialData?: unknown;
   readonly initialActionData?: unknown;
@@ -291,6 +315,10 @@ export interface CoreRouterOptions {
   readonly base?: string;
   readonly history?: HistoryAdapter;
   readonly scrollRestoration?: ScrollRestorationMode;
+  readonly scrollBehavior?: ScrollBehaviorMode;
+  readonly hashScrollBehavior?: ScrollBehaviorMode;
+  readonly scrollOffset?: number | ScrollOffset;
+  readonly persistScroll?: boolean;
   readonly initialUrl?: string;
   readonly initialData?: unknown;
   readonly initialActionData?: unknown;
@@ -330,6 +358,9 @@ export interface Router {
   invalidate(filter?: InvalidateFilter): Promise<boolean>;
   invalidateAll(): Promise<boolean>;
   submit(target: HTMLFormElement | FormData, options?: SubmitOptions): Promise<unknown>;
+  getScrollPosition(pathOrRoute?: string): ScrollPosition | undefined;
+  saveScrollPosition(pathOrRoute?: string): ScrollPosition | undefined;
+  clearScrollPositions(): void;
   updateManifest(manifest: RouteManifest): void;
   dispose(): void;
 }
@@ -358,6 +389,8 @@ export interface LinkProps {
   readonly title?: string;
   readonly id?: string;
   readonly style?: string;
+  readonly scroll?: ScrollPosition | boolean;
+  readonly scrollBehavior?: ScrollBehaviorMode;
   readonly [key: string]: unknown;
 }
 

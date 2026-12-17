@@ -43,7 +43,10 @@ function formatSafeValue(val: unknown): string {
   if (val === undefined) return 'undefined';
   if (val === null) return 'null';
   if (typeof val === 'function') return `ƒ ${val.name || 'anonymous'}()`;
-  if (typeof val === 'string') return JSON.stringify(val);
+  if (typeof val === 'string') {
+    const compact = val.length > 80 ? `${val.slice(0, 77)}...` : val;
+    return JSON.stringify(compact);
+  }
   if (typeof val === 'number' || typeof val === 'boolean') return String(val);
   if (Array.isArray(val)) {
     if (val.length === 0) return '[]';
@@ -67,6 +70,7 @@ export class SeaDevToolsHookImpl implements SeaDevToolsHook, DevToolsController 
   private eventCounter = 0;
   private mutationCount = 0;
   private maxEvents = 200;
+  private snapshotDepth = 0;
 
   constructor() {
     setDevToolsHook(this);
@@ -84,6 +88,7 @@ export class SeaDevToolsHookImpl implements SeaDevToolsHook, DevToolsController 
       info?: string;
     }
   ): void {
+    if (this.snapshotDepth > 0) return;
     const event: DevToolsTimelineEvent = {
       id: ++this.eventCounter,
       timestamp: Date.now(),
@@ -241,11 +246,28 @@ export class SeaDevToolsHookImpl implements SeaDevToolsHook, DevToolsController 
     if (tracked) {
       tracked.disposed = true;
       tracked.updatedAt = Date.now();
+      this.nodes.delete(id);
       this.emitEvent('effect:dispose', {
         nodeId: id,
         nodeName: tracked.name,
         nodeKind: 'effect',
       });
+    }
+  }
+
+  onComputedDispose(id: number): void {
+    const tracked = this.nodes.get(id);
+    if (tracked) {
+      tracked.disposed = true;
+      this.nodes.delete(id);
+    }
+  }
+
+  onSignalDispose(id: number): void {
+    const tracked = this.nodes.get(id);
+    if (tracked) {
+      tracked.disposed = true;
+      this.nodes.delete(id);
     }
   }
 
@@ -274,8 +296,13 @@ export class SeaDevToolsHookImpl implements SeaDevToolsHook, DevToolsController 
 
   inspectNode(id: number): DevToolsGraphNode | undefined {
     const tracked = this.nodes.get(id);
-    if (!tracked) return undefined;
-    return this.toGraphNode(tracked);
+    if (!tracked || tracked.disposed) return undefined;
+    this.snapshotDepth++;
+    try {
+      return this.toGraphNode(tracked);
+    } finally {
+      this.snapshotDepth--;
+    }
   }
 
   private toGraphNode(tracked: InternalTrackedNode): DevToolsGraphNode {
@@ -309,14 +336,16 @@ export class SeaDevToolsHookImpl implements SeaDevToolsHook, DevToolsController 
     }
 
     let currentVal = tracked.lastValue;
-    if (tracked.sig) {
-      try {
-        currentVal = tracked.sig.peek();
-      } catch {}
-    } else if (tracked.comp) {
-      try {
-        currentVal = tracked.comp.peek();
-      } catch {}
+    if (!tracked.disposed) {
+      if (tracked.sig) {
+        try {
+          currentVal = tracked.sig.peek();
+        } catch {}
+      } else if (tracked.comp) {
+        try {
+          currentVal = tracked.comp.peek();
+        } catch {}
+      }
     }
 
     return {
@@ -338,65 +367,70 @@ export class SeaDevToolsHookImpl implements SeaDevToolsHook, DevToolsController 
   }
 
   getSnapshot(): DevToolsGraphSnapshot {
-    const nodes: DevToolsGraphNode[] = [];
-    const edges: DevToolsGraphEdge[] = [];
-    const edgeSet = new Set<string>();
+    this.snapshotDepth++;
+    try {
+      const nodes: DevToolsGraphNode[] = [];
+      const edges: DevToolsGraphEdge[] = [];
+      const edgeSet = new Set<string>();
 
-    let totalSignals = 0;
-    let totalComputeds = 0;
-    let totalEffects = 0;
-    let dirtyCount = 0;
-    let cleanCount = 0;
-    let checkCount = 0;
+      let totalSignals = 0;
+      let totalComputeds = 0;
+      let totalEffects = 0;
+      let dirtyCount = 0;
+      let cleanCount = 0;
+      let checkCount = 0;
 
-    for (const tracked of this.nodes.values()) {
-      if (tracked.disposed) continue;
-      const graphNode = this.toGraphNode(tracked);
-      nodes.push(graphNode);
+      for (const tracked of this.nodes.values()) {
+        if (tracked.disposed) continue;
+        const graphNode = this.toGraphNode(tracked);
+        nodes.push(graphNode);
 
-      if (graphNode.kind === 'signal') totalSignals++;
-      else if (graphNode.kind === 'computed') totalComputeds++;
-      else if (graphNode.kind === 'effect') totalEffects++;
+        if (graphNode.kind === 'signal') totalSignals++;
+        else if (graphNode.kind === 'computed') totalComputeds++;
+        else if (graphNode.kind === 'effect') totalEffects++;
 
-      if (graphNode.state === 'dirty') dirtyCount++;
-      else if (graphNode.state === 'check') checkCount++;
-      else cleanCount++;
+        if (graphNode.state === 'dirty') dirtyCount++;
+        else if (graphNode.state === 'check') checkCount++;
+        else cleanCount++;
 
-      for (const depId of graphNode.dependencies) {
-        const edgeId = `${depId}->${graphNode.id}`;
-        if (!edgeSet.has(edgeId)) {
-          edgeSet.add(edgeId);
-          edges.push({
-            id: edgeId,
-            source: depId,
-            target: graphNode.id,
-            active: graphNode.state === 'dirty' || graphNode.state === 'check',
-          });
+        for (const depId of graphNode.dependencies) {
+          const edgeId = `${depId}->${graphNode.id}`;
+          if (!edgeSet.has(edgeId)) {
+            edgeSet.add(edgeId);
+            edges.push({
+              id: edgeId,
+              source: depId,
+              target: graphNode.id,
+              active: graphNode.state === 'dirty' || graphNode.state === 'check',
+            });
+          }
         }
       }
+
+      const { isAcyclic, cycleWarning } = this.checkAcyclicity(nodes);
+
+      const stats: DevToolsGraphStats = {
+        totalNodes: nodes.length,
+        totalSignals,
+        totalComputeds,
+        totalEffects,
+        dirtyCount,
+        cleanCount,
+        checkCount,
+        mutationCount: this.mutationCount,
+        isAcyclic,
+        cycleWarning,
+      };
+
+      return {
+        timestamp: Date.now(),
+        nodes,
+        edges,
+        stats,
+      };
+    } finally {
+      this.snapshotDepth--;
     }
-
-    const { isAcyclic, cycleWarning } = this.checkAcyclicity(nodes);
-
-    const stats: DevToolsGraphStats = {
-      totalNodes: nodes.length,
-      totalSignals,
-      totalComputeds,
-      totalEffects,
-      dirtyCount,
-      cleanCount,
-      checkCount,
-      mutationCount: this.mutationCount,
-      isAcyclic,
-      cycleWarning,
-    };
-
-    return {
-      timestamp: Date.now(),
-      nodes,
-      edges,
-      stats,
-    };
   }
 
   private checkAcyclicity(nodes: DevToolsGraphNode[]): {
@@ -426,8 +460,9 @@ export class SeaDevToolsHookImpl implements SeaDevToolsHook, DevToolsController 
     }
 
     let visitedCount = 0;
-    while (queue.length > 0) {
-      const u = queue.shift()!;
+    let head = 0;
+    while (head < queue.length) {
+      const u = queue[head++]!;
       visitedCount++;
       for (const v of adj.get(u) ?? []) {
         const deg = (inDegree.get(v) ?? 1) - 1;

@@ -2,7 +2,14 @@ import { isSafeUrl } from '@sea/shared';
 import { normalizeBasePath } from './contracts';
 import { SeaRouterError } from './errors';
 import { applyBasePath, parseLocation } from './matcher';
-import type { HistoryAdapter, RouteLocation, ScrollPosition } from './types';
+import type {
+  HistoryAdapter,
+  RouteLocation,
+  ScrollBehaviorMode,
+  ScrollOffset,
+  ScrollPosition,
+  ScrollRestoreOptions,
+} from './types';
 
 interface HistoryEntryState {
   readonly __seaKey?: string;
@@ -182,28 +189,180 @@ export function captureWindowScroll(win: Window): ScrollPosition {
 }
 
 export function getHistoryEntryKey(win: Window): string {
-  const st = win.history.state as HistoryEntryState | null;
-  if (st?.__seaKey) return st.__seaKey;
+  const st = win.history?.state as HistoryEntryState | null | undefined;
+  if (st && typeof st === 'object' && typeof st.__seaKey === 'string' && st.__seaKey) {
+    return st.__seaKey;
+  }
   return `${win.location.pathname}${win.location.search}`;
+}
+
+export function ensureHistoryEntryKey(win: Window): string {
+  const st = win.history?.state as HistoryEntryState | null | undefined;
+  if (st && typeof st === 'object' && typeof st.__seaKey === 'string' && st.__seaKey) {
+    return st.__seaKey;
+  }
+  const key = generateEntryKey();
+  if (typeof win.history?.replaceState === 'function') {
+    try {
+      const nextState: HistoryEntryState = {
+        __seaKey: key,
+        userState: st ?? undefined,
+      };
+      win.history.replaceState(nextState, '', win.location.href);
+      return key;
+    } catch {
+      // fall through if history.replaceState is restricted
+    }
+  }
+  return getHistoryEntryKey(win);
+}
+
+function resolveScrollBehavior(
+  win: Window,
+  requested?: ScrollBehaviorMode
+): ScrollBehavior {
+  const desired = requested ?? 'smooth';
+  if (desired === 'instant') return 'instant';
+  if (desired === 'auto') return 'auto';
+  try {
+    if (win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      return 'auto';
+    }
+  } catch {
+    // ignore matchMedia errors
+  }
+  return 'smooth';
+}
+
+function normalizeOffset(offset?: number | ScrollOffset): { top: number; left: number } {
+  if (typeof offset === 'number' && Number.isFinite(offset)) {
+    return { top: offset, left: 0 };
+  }
+  if (offset && typeof offset === 'object') {
+    return {
+      top: typeof offset.top === 'number' && Number.isFinite(offset.top) ? offset.top : 0,
+      left: typeof offset.left === 'number' && Number.isFinite(offset.left) ? offset.left : 0,
+    };
+  }
+  return { top: 0, left: 0 };
+}
+
+export function findHashTargetElement(
+  doc: Document | undefined,
+  hash: string
+): Element | null {
+  if (!doc || !hash || hash === '#') return null;
+  const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (!rawId) return null;
+
+  let decodedId = rawId;
+  try {
+    decodedId = decodeURIComponent(rawId);
+  } catch {
+    decodedId = rawId;
+  }
+
+  const byDecoded = doc.getElementById?.(decodedId) ?? null;
+  if (byDecoded) return byDecoded;
+
+  if (decodedId !== rawId) {
+    const byRaw = doc.getElementById?.(rawId) ?? null;
+    if (byRaw) return byRaw;
+  }
+
+  if (typeof doc.getElementsByName === 'function') {
+    try {
+      const byName = doc.getElementsByName(decodedId);
+      if (byName && byName.length > 0) {
+        return byName[0] ?? null;
+      }
+    } catch {
+      // Fall back to safe tag scan when getElementsByName constructs an unescaped selector
+    }
+  }
+
+  if (typeof doc.getElementsByTagName === 'function') {
+    const anchors = doc.getElementsByTagName('a');
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      if (a && (a.getAttribute('name') === decodedId || a.getAttribute('name') === rawId)) {
+        return a;
+      }
+    }
+  }
+
+  return null;
+}
+
+export function scrollToHashTarget(
+  win: Window,
+  hash: string,
+  options?: ScrollRestoreOptions
+): boolean {
+  if (!hash || hash.length <= 1) return false;
+  const behavior = resolveScrollBehavior(win, options?.behavior ?? 'smooth');
+  const el = findHashTargetElement(win.document, hash);
+
+  if (!el) {
+    if (hash.toLowerCase() === '#top') {
+      if (behavior === 'smooth' && typeof win.scrollTo === 'function') {
+        win.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
+      } else {
+        win.scrollTo?.(0, 0);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  const offset = normalizeOffset(options?.offset);
+  if (
+    (offset.top !== 0 || offset.left !== 0) &&
+    typeof el.getBoundingClientRect === 'function' &&
+    typeof win.scrollTo === 'function'
+  ) {
+    const rect = el.getBoundingClientRect();
+    const top = Math.max(0, rect.top + (win.scrollY ?? 0) - offset.top);
+    const left = Math.max(0, rect.left + (win.scrollX ?? 0) - offset.left);
+    if (behavior === 'smooth') {
+      win.scrollTo({ left, top, behavior: 'smooth' });
+    } else {
+      win.scrollTo(left, top);
+    }
+    return true;
+  }
+
+  if (typeof el.scrollIntoView === 'function') {
+    el.scrollIntoView({ behavior, block: 'start' });
+    return true;
+  }
+
+  return false;
 }
 
 export function restoreWindowScroll(
   win: Window,
   hash: string,
-  targetScroll?: ScrollPosition | false
+  targetScroll?: ScrollPosition | boolean,
+  options?: ScrollRestoreOptions
 ): void {
   if (targetScroll === false) return;
-  if (targetScroll) {
-    win.scrollTo?.(targetScroll.x, targetScroll.y);
+  if (targetScroll && typeof targetScroll === 'object') {
+    if (options?.behavior === 'smooth' && typeof win.scrollTo === 'function') {
+      win.scrollTo({ left: targetScroll.x, top: targetScroll.y, behavior: 'smooth' });
+    } else {
+      win.scrollTo?.(targetScroll.x, targetScroll.y);
+    }
     return;
   }
   if (hash && hash.length > 1) {
-    const id = hash.slice(1);
-    const el = win.document?.getElementById(id);
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView();
+    if (scrollToHashTarget(win, hash, options)) {
       return;
     }
   }
-  win.scrollTo?.(0, 0);
+  if (options?.behavior === 'smooth' && typeof win.scrollTo === 'function') {
+    win.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
+  } else {
+    win.scrollTo?.(0, 0);
+  }
 }

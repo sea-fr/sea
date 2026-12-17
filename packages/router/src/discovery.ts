@@ -627,10 +627,12 @@ export function generateRouteManifestModule(
       lines.push(`    layoutChain: [`);
       for (const layoutFile of item.layoutFiles) {
         const layoutId = toSafeId(discovered.pagesDir, layoutFile, 'layout');
+        const layoutSpec = toImportPath(layoutFile);
         lines.push(`      {`);
         lines.push(`        kind: 'lazy',`);
         lines.push(`        id: ${JSON.stringify(layoutId)},`);
-        lines.push(`        load: () => import(${JSON.stringify(toImportPath(layoutFile))}),`);
+        lines.push(`        sourceFile: ${JSON.stringify(layoutSpec)},`);
+        lines.push(`        load: () => import(${JSON.stringify(layoutSpec)}),`);
         lines.push(`      },`);
       }
       lines.push(`    ],`);
@@ -642,16 +644,19 @@ export function generateRouteManifestModule(
 
     if (item.errorFile) {
       const errorId = toSafeId(discovered.pagesDir, item.errorFile, 'error');
+      const errorSpec = toImportPath(item.errorFile);
       lines.push(`    errorBoundary: {`);
       lines.push(`      kind: 'lazy',`);
       lines.push(`      id: ${JSON.stringify(errorId)},`);
-      lines.push(`      load: () => import(${JSON.stringify(toImportPath(item.errorFile))}),`);
+      lines.push(`      sourceFile: ${JSON.stringify(errorSpec)},`);
+      lines.push(`      load: () => import(${JSON.stringify(errorSpec)}),`);
       lines.push(`    },`);
     }
 
     lines.push(`    component: {`);
     lines.push(`      kind: 'lazy',`);
     lines.push(`      id: ${JSON.stringify(`${item.id}_comp`)},`);
+    lines.push(`      sourceFile: ${JSON.stringify(importSpec)},`);
     lines.push(`      load: () => import(${JSON.stringify(importSpec)}),`);
     lines.push(`    },`);
     lines.push(`    meta: {},`);
@@ -676,6 +681,7 @@ export function generateRouteManifestModule(
     lines.push(`  component: {`);
     lines.push(`    kind: 'lazy',`);
     lines.push(`    id: '__sea_not_found_comp__',`);
+    lines.push(`    sourceFile: ${JSON.stringify(notFoundSpec)},`);
     lines.push(`    load: () => import(${JSON.stringify(notFoundSpec)}),`);
     lines.push(`  },`);
     lines.push(`  meta: {},`);
@@ -760,10 +766,12 @@ export function generateServerRouteManifestModule(
     lines.push(`    layoutChain: [`);
     for (const layoutFile of item.layoutFiles) {
       const layoutId = toSafeId(discovered.pagesDir, layoutFile, 'layout');
+      const layoutSpec = toImportPath(layoutFile);
       lines.push(`      {`);
       lines.push(`        kind: 'lazy',`);
       lines.push(`        id: ${JSON.stringify(layoutId)},`);
-      lines.push(`        load: () => import(${JSON.stringify(toImportPath(layoutFile))}),`);
+      lines.push(`        sourceFile: ${JSON.stringify(layoutSpec)},`);
+      lines.push(`        load: () => import(${JSON.stringify(layoutSpec)}),`);
       lines.push(`      },`);
     }
     lines.push(`    ],`);
@@ -782,15 +790,18 @@ export function generateServerRouteManifestModule(
     lines.push(`    guardChain: [],`);
     if (item.errorFile) {
       const errorId = toSafeId(discovered.pagesDir, item.errorFile, 'error');
+      const errorSpec = toImportPath(item.errorFile);
       lines.push(`    errorBoundary: {`);
       lines.push(`      kind: 'lazy',`);
       lines.push(`      id: ${JSON.stringify(errorId)},`);
-      lines.push(`      load: () => import(${JSON.stringify(toImportPath(item.errorFile))}),`);
+      lines.push(`      sourceFile: ${JSON.stringify(errorSpec)},`);
+      lines.push(`      load: () => import(${JSON.stringify(errorSpec)}),`);
       lines.push(`    },`);
     }
     lines.push(`    component: {`);
     lines.push(`      kind: 'lazy',`);
     lines.push(`      id: ${JSON.stringify(`${item.id}_comp`)},`);
+    lines.push(`      sourceFile: ${JSON.stringify(importSpec)},`);
     lines.push(`      load: () => import(${JSON.stringify(importSpec)}),`);
     lines.push(`    },`);
     lines.push(`    meta: {},`);
@@ -829,6 +840,7 @@ export function generateServerRouteManifestModule(
     lines.push(`  component: {`);
     lines.push(`    kind: 'lazy',`);
     lines.push(`    id: '__sea_not_found_comp__',`);
+    lines.push(`    sourceFile: ${JSON.stringify(notFoundSpec)},`);
     lines.push(`    load: () => import(${JSON.stringify(notFoundSpec)}),`);
     lines.push(`  },`);
     lines.push(`  meta: {},`);
@@ -980,6 +992,7 @@ export function generateRouterVirtualModule(
     `  hydrationState: typeof window !== 'undefined' ? readHydrationState() : undefined,`,
     `});`,
     `if (import.meta.hot) {`,
+    `  if (globalThis.__SEA_DEV__ === undefined) globalThis.__SEA_DEV__ = true;`,
     `  import.meta.hot.accept('virtual:sea-routes', (mod) => {`,
     `    if (mod && mod.manifest) {`,
     `      router.updateManifest(mod.manifest);`,
@@ -1032,17 +1045,6 @@ export function generateRouteTypes(discovered: DiscoveredRoutes): string {
   lines.push(`  }`);
   lines.push(`}`);
   lines.push(``);
-  lines.push(`declare module 'virtual:sea-routes' {`);
-  lines.push(`  export const manifest: RouteManifest;`);
-  lines.push(`  export default manifest;`);
-  lines.push(`}`);
-  lines.push(``);
-  lines.push(`declare module 'virtual:sea-router' {`);
-  lines.push(`  export const router: Router;`);
-  lines.push(`  export default router;`);
-  lines.push(`  export * from '@sea/router';`);
-  lines.push(`}`);
-  lines.push(``);
 
   return lines.join('\n');
 }
@@ -1056,7 +1058,22 @@ export function generatePerRouteTypes(
   options: { projectRoot?: string } = {}
 ): Record<string, string> {
   const root = options.projectRoot ? path.resolve(options.projectRoot) : process.cwd();
-  const files: Record<string, string> = {};
+  const files: Record<string, string> = {
+    '.sea/types/virtual.d.ts': [
+      `// Auto-generated ambient virtual module declarations by @sea/router`,
+      `declare module 'virtual:sea-routes' {`,
+      `  export const manifest: import('@sea/router').RouteManifest;`,
+      `  export default manifest;`,
+      `}`,
+      ``,
+      `declare module 'virtual:sea-router' {`,
+      `  export const router: import('@sea/router').Router;`,
+      `  export default router;`,
+      `  export * from '@sea/router';`,
+      `}`,
+      ``,
+    ].join('\n'),
+  };
 
   const buildParamsType = (segments: readonly RouteSegment[]): string => {
     const names = segments
@@ -1157,7 +1174,7 @@ export function generatePerRouteTypes(
           : `export type PageData = __SeaInferLoad<typeof ServerModule>;`
       );
       lines.push(
-        `export type ActionData = ServerModule extends { actions: Record<string, (...args: any[]) => infer AR> } ? Awaited<AR> : unknown;`
+        `export type ActionData = typeof ServerModule extends { actions: Record<string, (...args: any[]) => infer AR> } ? Awaited<AR> : unknown;`
       );
     } else {
       lines.push(

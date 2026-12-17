@@ -42,6 +42,16 @@ on:
         required: false
         type: boolean
         default: false
+      version_bump:
+        description: 'Optional direct workspace version bump before building & publishing (none, patch, minor, major)'
+        required: false
+        type: choice
+        default: 'none'
+        options:
+          - none
+          - patch
+          - minor
+          - major
       changeset_snapshot:
         description: 'Optional snapshot tag (e.g. staging) when running changeset:version without consuming markdown files'
         required: false
@@ -98,7 +108,13 @@ jobs:
             node scripts/changeset.mjs version --skip-build
           fi
 
-      - name: Build all 16 packages in topological order
+      - name: Apply direct workspace version bump (if enabled)
+        if: github.event_name == 'workflow_dispatch' && inputs.version_bump != 'none' && inputs.version_bump != ''
+        env:
+          VERSION_BUMP: ${{ inputs.version_bump }}
+        run: node scripts/bump-version.mjs "$VERSION_BUMP" --skip-build
+
+      - name: Build all workspace packages in topological order
         run: npm run build:packages
 
       - name: Typecheck & run full test suite
@@ -195,10 +211,7 @@ jobs:
           fi
           RESOLVED_STAGING_REG="${NPM_STAGING_REGISTRY:-https://registry.npmjs.org}"
           RESOLVED_STAGING_REG="${RESOLVED_STAGING_REG%/}"
-          VER=$(node -e "const fs=require('fs');console.log(JSON.parse(fs.readFileSync('packages/runtime/package.json','utf8')).version)")
-          if [ "$RESOLVED_STAGING_REG" = "https://registry.npmjs.org" ] && [[ "$VER" != *-* ]]; then
-            ARGS+=(--prerelease)
-          fi
+          if [ -n "$RESOLVED_STAGING_REG" ]; then ARGS+=(--registry "$RESOLVED_STAGING_REG"); fi
           if [ -n "$INPUT_NPM_TAG" ]; then ARGS+=(--tag "$INPUT_NPM_TAG"); fi
           if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
           node scripts/publish-npm.mjs "${ARGS[@]}"

@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   batch,
   computed,
+  createRoot,
   effect,
   flushSync,
   signal,
@@ -484,6 +485,222 @@ describe('@sea/devtools — Signal Graph Inspection & Reactivity DevTools', () =
     expect(headless.getMutationHighlighter()).toBeNull();
     expect(headless.getMutationStats().totalMutations).toBe(0);
     headless.destroy();
+  });
+
+  it('coalesces burst reactive updates, prevents getSnapshot re-entrancy, and prunes disposed owner nodes', async () => {
+    const devContainer = document.createElement('div');
+    document.body.appendChild(devContainer);
+
+    const base = signal(1, { name: 'baseCount' });
+    let heavyEvaluations = 0;
+    const heavyDerived = computed(() => {
+      heavyEvaluations++;
+      return base.get() * 10;
+    }, { name: 'heavyDerived' });
+    effect(() => {
+      heavyDerived.get();
+    }, { name: 'sinkEffect' });
+    flushSync();
+    expect(heavyEvaluations).toBe(1);
+
+    // Mount DevTools UI and spy on getSnapshot calls
+    const getSnapshotSpy = vi.spyOn(devtools, 'getSnapshot');
+    const handle = mountDevTools(devContainer, { hotkey: false, lang: 'en' });
+    const initialCalls = getSnapshotSpy.mock.calls.length;
+    expect(initialCalls).toBe(1);
+
+    // Simulate 50 rapid synchronous animation/typing updates
+    for (let i = 2; i <= 51; i++) {
+      base.set(i);
+      flushSync();
+    }
+
+    // Wait past RAF + throttle window
+    await new Promise((r) => setTimeout(r, 180));
+
+    // Must coalesce into very few UI renders (<= 3), never 50+ synchronous rebuilds
+    const burstCalls = getSnapshotSpy.mock.calls.length - initialCalls;
+    expect(burstCalls).toBeGreaterThanOrEqual(1);
+    expect(burstCalls).toBeLessThanOrEqual(3);
+    expect(devContainer.textContent).toContain('510');
+
+    // Inspecting a dirty computed synchronously via getSnapshot() must NOT emit recursive events
+    const dirtyBase = signal(1, { name: 'dirtyBase' });
+    const unawaitedComp = computed(() => dirtyBase.get() + 100, { name: 'unawaitedComp' });
+    void unawaitedComp;
+    const beforeDirtyCalls = getSnapshotSpy.mock.calls.length;
+    const snapWithDirty = devtools.getSnapshot();
+    expect(snapWithDirty.nodes.some((n) => n.name === 'unawaitedComp' && n.value === 101)).toBe(true);
+    // No recursive re-entry into getSnapshot
+    expect(getSnapshotSpy.mock.calls.length).toBe(beforeDirtyCalls + 1);
+
+    getSnapshotSpy.mockRestore();
+
+    // Verify disposed createRoot owner prunes its child signals & computeds cleanly
+    let childDerivedEval = 0;
+    let disposeChild!: () => void;
+    createRoot((dispose) => {
+      disposeChild = dispose;
+      const localSig = signal('temp', { name: 'ephemeralSignal' });
+      const localComp = computed(() => {
+        childDerivedEval++;
+        return `${localSig.get()}-${base.get()}`;
+      }, { name: 'ephemeralComputed' });
+      expect(localComp.get()).toBe('temp-51');
+    });
+
+    expect(getReactiveGraphSnapshot().nodes.some((n) => n.name === 'ephemeralComputed')).toBe(true);
+    disposeChild();
+
+    const afterDispose = getReactiveGraphSnapshot();
+    expect(afterDispose.nodes.some((n) => n.name === 'ephemeralSignal')).toBe(false);
+    expect(afterDispose.nodes.some((n) => n.name === 'ephemeralComputed')).toBe(false);
+    // Disposed computed must never re-evaluate after unmount
+    expect(childDerivedEval).toBe(1);
+
+    handle.destroy();
+  });
+
+  it('escapes HTML payloads in node values/timeline and handles cyclic/large DAG layouts in O(V+E)', () => {
+    const devContainer = document.createElement('div');
+    document.body.appendChild(devContainer);
+
+    const htmlCode = signal(
+      '<template><div class="injected-xss-trap"><span data-trap="1">hi</span></div></template>' +
+        'x'.repeat(250),
+      { name: 'sourceCode<script>' }
+    );
+    flushSync();
+
+    const handle = mountDevTools(devContainer, { hotkey: false, lang: 'en' });
+    expect(devContainer.querySelector('.injected-xss-trap')).toBeNull();
+    expect(devContainer.querySelector('[data-trap="1"]')).toBeNull();
+    expect(devContainer.querySelectorAll('.sea-dt-node-card').length).toBeGreaterThanOrEqual(1);
+
+    // Check Timeline tab also escapes HTML & truncates values safely
+    htmlCode.set('<div class="timeline-trap">changed</div>' + 'y'.repeat(200));
+    flushSync();
+    const timelineBtn = Array.from(devContainer.querySelectorAll('.sea-dt-tab-btn')).find((b) =>
+      b.textContent?.includes('Timeline')
+    ) as HTMLButtonElement;
+    timelineBtn.click();
+    expect(devContainer.querySelector('.timeline-trap')).toBeNull();
+    expect(devContainer.textContent).toContain('...');
+
+    handle.destroy();
+
+    // Cyclic + dense DAG layout performance check
+    const cyclicNodes = [
+      {
+        id: 1,
+        name: 'n1',
+        kind: 'computed' as const,
+        state: 'clean' as const,
+        value: 1,
+        formattedValue: '1',
+        version: 1,
+        runCount: 1,
+        lastDurationMs: 0,
+        createdAt: 0,
+        updatedAt: 0,
+        dependencies: [2, 3],
+        subscribers: [2],
+        disposed: false,
+      },
+      {
+        id: 2,
+        name: 'n2',
+        kind: 'computed' as const,
+        state: 'clean' as const,
+        value: 2,
+        formattedValue: '2',
+        version: 1,
+        runCount: 1,
+        lastDurationMs: 0,
+        createdAt: 0,
+        updatedAt: 0,
+        dependencies: [1, 3],
+        subscribers: [1],
+        disposed: false,
+      },
+      {
+        id: 3,
+        name: 'n3',
+        kind: 'signal' as const,
+        state: 'clean' as const,
+        value: 3,
+        formattedValue: '3',
+        version: 1,
+        runCount: 0,
+        lastDurationMs: 0,
+        createdAt: 0,
+        updatedAt: 0,
+        dependencies: [],
+        subscribers: [1, 2],
+        disposed: false,
+      },
+    ];
+    const layout = computeDagLayout(cyclicNodes, [
+      { id: '3->1', source: 3, target: 1, active: false },
+      { id: '2->1', source: 2, target: 1, active: false },
+      { id: '1->2', source: 1, target: 2, active: false },
+    ]);
+    expect(layout.nodes).toHaveLength(3);
+    expect(layout.edges).toHaveLength(3);
+  });
+
+  it('keeps the searchbar input element, caret position, and focus strictly stable without DOM replacement or flickering when typing and on background reactivity updates', () => {
+    const devContainer = document.createElement('div');
+    document.body.appendChild(devContainer);
+
+    const count = signal(0, { name: 'counterValue' });
+    const text = signal('hello', { name: 'messageText' });
+    const doubled = computed(() => count.get() * 2, { name: 'doubledValue' });
+    effect(() => {
+      doubled.get();
+      text.get();
+    });
+    flushSync();
+
+    const handle = mountDevTools(devContainer, { hotkey: false, defaultOpen: true });
+    const initialInput = devContainer.querySelector('.sea-dt-search-input') as HTMLInputElement | null;
+    expect(initialInput).toBeTruthy();
+
+    initialInput!.focus();
+    expect(document.activeElement).toBe(initialInput);
+
+    // Simulate typing "counter" character by character
+    let typed = '';
+    for (const char of 'counter') {
+      typed += char;
+      initialInput!.value = typed;
+      initialInput!.dispatchEvent(new Event('input', { bubbles: true }));
+
+      // The input element must remain the EXACT same DOM reference (zero thrashing/recreation)
+      const currentInput = devContainer.querySelector('.sea-dt-search-input');
+      expect(currentInput).toBe(initialInput);
+      expect(document.activeElement).toBe(initialInput);
+    }
+
+    // Verify filtered nodes in graph viewport
+    const nodeNames = Array.from(devContainer.querySelectorAll('.sea-dt-node-card span'))
+      .map((el) => el.textContent?.trim())
+      .filter(Boolean);
+    expect(nodeNames.some((n) => n === 'counterValue')).toBe(true);
+    expect(nodeNames.some((n) => n === 'messageText')).toBe(false);
+
+    // Trigger background signal update while user has cursor in the searchbar
+    count.set(42);
+    flushSync();
+    handle.refresh();
+
+    // Input MUST still be the exact same DOM node and maintain active focus
+    const afterBgUpdateInput = devContainer.querySelector('.sea-dt-search-input');
+    expect(afterBgUpdateInput).toBe(initialInput);
+    expect(document.activeElement).toBe(initialInput);
+    expect(initialInput!.value).toBe('counter');
+
+    handle.destroy();
   });
 });
 

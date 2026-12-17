@@ -1,0 +1,41 @@
+<script lang="ts">
+  import { Form, useActionData, useLoaderData } from '@sea-fr/router';
+  import type { ActionData, PageData } from './$types';
+
+  const data = derive(() => useLoaderData<PageData>());
+  const form = derive(() => useActionData<ActionData & { message?: string }>());
+</script>
+
+<template>
+  <section class="stack">
+    <h1>Server-Rendered Notes</h1>
+    {#if form?.message}
+      <p class="error">{form.message}</p>
+    {/if}
+    <Form method="post" action="?/add" resetOnSuccess={true} class="row">
+      <input name="note" placeholder="Write a note..." required />
+      <button type="submit">Save</button>
+    </Form>
+    <ul>
+      {#each data.notes as item}
+        <li>{item}</li>
+      {/each}
+    </ul>
+  </section>
+</template>
+
+<style>
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+  }
+  .error {
+    color: #dc2626;
+    font-size: 13px;
+  }
+</style>

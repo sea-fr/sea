@@ -224,5 +224,15 @@ describe('Template parser', () => {
     const tmplMatches = res.code.match(/\$\$template\(/g) ?? [];
     expect(tmplMatches.length).toBe(2); // 1 root template + 1 deduplicated branch template
   });
+
+  it('parses template expressions containing regex literals with braces and quotes', () => {
+    const { ast, diagnostics } = parseTpl(`<p>{/[\{\}'"]/.test(input) ? 'yes' : 'no'}</p>`);
+    expect(diagnostics).toEqual([]);
+    const p = ast.children.find((n) => n.kind === 'element' && n.tag === 'p');
+    expect(p?.kind).toBe('element');
+    if (p?.kind === 'element') {
+      expect(p.children[0]?.kind).toBe('interpolation');
+    }
+  });
 });
 

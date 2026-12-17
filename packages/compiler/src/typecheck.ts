@@ -632,28 +632,26 @@ export function generateTypecheckModule(source: string, filename: string): Typec
         case 'each': {
           // Locate exact offsets of item and index bindings inside `{#each source as item, idx (key)}`
           const afterSourceSlice = source.slice(child.source.end, child.span.end.offset);
-          const asMatch = /\bas\s+([a-zA-Z_$][\w$]*)(?:\s*,\s*([a-zA-Z_$][\w$]*))?/.exec(
-            afterSourceSlice
-          );
+          const asMatch = /\bas\s+/.exec(afterSourceSlice);
           let itemStart = child.source.end;
           let itemEnd = child.source.end;
           let indexStart = child.source.end;
           let indexEnd = child.source.end;
 
           if (asMatch) {
-            const fullIdx = afterSourceSlice.indexOf(asMatch[1]!, asMatch.index);
-            if (fullIdx !== -1) {
-              itemStart = child.source.end + fullIdx;
-              itemEnd = itemStart + asMatch[1]!.length;
+            const afterAs = afterSourceSlice.indexOf(child.item, asMatch.index + asMatch[0].length);
+            if (afterAs !== -1) {
+              itemStart = child.source.end + afterAs;
+              itemEnd = itemStart + child.item.length;
             }
-            if (child.index && asMatch[2]) {
+            if (child.index) {
               const idxRel = afterSourceSlice.indexOf(
-                asMatch[2],
-                fullIdx !== -1 ? fullIdx + asMatch[1]!.length : asMatch.index
+                child.index,
+                afterAs !== -1 ? afterAs + child.item.length : asMatch.index
               );
               if (idxRel !== -1) {
                 indexStart = child.source.end + idxRel;
-                indexEnd = indexStart + asMatch[2].length;
+                indexEnd = indexStart + child.index.length;
               }
             }
           }

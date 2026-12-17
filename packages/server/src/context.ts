@@ -1,8 +1,41 @@
 import { SeaError } from '@sea/shared';
 
+export interface SsrBoundaryScope {
+  readonly id: string;
+  readonly renderFallback?:
+    | ((err: unknown, reset: () => void) => unknown)
+    | string
+    | number
+    | boolean
+    | null;
+  readonly onErrorCb?: ((err: unknown, reset: () => void) => void) | null;
+  readonly contextSnapshot: Array<Map<symbol | string, unknown>>;
+  readonly deferIds: Set<string>;
+  readonly childBoundaryIds: Set<string>;
+  readonly parentBoundary: SsrBoundaryScope | null;
+  failed: boolean;
+}
+
+export interface DeferredSettlementResult {
+  readonly id: string;
+  readonly kind: 'defer' | 'boundary-error' | 'script';
+  readonly html: string;
+  readonly boundaryId?: string;
+  readonly suppressed?: boolean;
+  readonly error?: unknown;
+}
+
 export interface PendingDeferredChunk {
   readonly id: string;
-  readonly promise: Promise<{ readonly id: string; readonly html: string }>;
+  readonly boundary: SsrBoundaryScope | null;
+  readonly promise: Promise<DeferredSettlementResult>;
+}
+
+export interface TrackedSsrIsland {
+  readonly name: string;
+  count: number;
+  readonly strategies: Set<string>;
+  readonly priorities: Set<string>;
 }
 
 export interface SsrRequestState {
@@ -10,7 +43,12 @@ export interface SsrRequestState {
   contextStack: Array<Map<symbol | string, unknown>>;
   streaming: boolean;
   deferCounter: number;
+  boundaryCounter: number;
+  scriptCounter: number;
   pendingDefers: PendingDeferredChunk[];
+  boundaryStack: SsrBoundaryScope[];
+  activeBoundaries: Map<string, SsrBoundaryScope>;
+  islands: Map<string, TrackedSsrIsland>;
 }
 
 const REQUEST_STACK_KEY = Symbol.for('@sea/server.requestStack');
@@ -33,7 +71,12 @@ export function createSsrRequestState(
     contextStack: [],
     streaming: Boolean(options.streaming),
     deferCounter: 0,
+    boundaryCounter: 0,
+    scriptCounter: 0,
     pendingDefers: [],
+    boundaryStack: [],
+    activeBoundaries: new Map(),
+    islands: new Map(),
   };
 }
 
@@ -53,6 +96,67 @@ export function runInRequestContext<T>(
   } finally {
     requestStack.pop();
   }
+}
+
+export function runInRestoredStreamingContext<T>(
+  reqState: SsrRequestState,
+  contextSnapshot: Array<Map<symbol | string, unknown>>,
+  boundarySnapshot: SsrBoundaryScope[],
+  fn: () => T
+): T {
+  return runInRequestContext(() => {
+    const prevContext = reqState.contextStack;
+    const prevBoundaries = reqState.boundaryStack;
+    reqState.contextStack = [...contextSnapshot];
+    reqState.boundaryStack = [...boundarySnapshot];
+    try {
+      return fn();
+    } finally {
+      reqState.contextStack = prevContext;
+      reqState.boundaryStack = prevBoundaries;
+    }
+  }, reqState);
+}
+
+export function enqueueStreamingScript(promise: Promise<string>): boolean {
+  const active = getActiveRequestState();
+  if (!active || !active.streaming) {
+    Promise.resolve(promise).catch(() => {});
+    return false;
+  }
+  const id = `sc${++active.scriptCounter}`;
+  active.pendingDefers.push({
+    id,
+    boundary: null,
+    promise: Promise.resolve(promise).then((scriptCode) => ({
+      id,
+      kind: 'script' as const,
+      html: scriptCode,
+    })),
+  });
+  return true;
+}
+
+export function recordSsrIsland(
+  name: string,
+  strategy: string,
+  priority = 'normal'
+): void {
+  const active = getActiveRequestState();
+  if (!active) return;
+  let rec = active.islands.get(name);
+  if (!rec) {
+    rec = {
+      name,
+      count: 0,
+      strategies: new Set(),
+      priorities: new Set(),
+    };
+    active.islands.set(name, rec);
+  }
+  rec.count++;
+  rec.strategies.add(strategy);
+  rec.priorities.add(priority);
 }
 
 export function withComponentContextScope<T>(fn: () => T): T {

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { adapterAuto } from './adapter-auto';
+import { normalizeContentNegotiationConfig } from './markdown';
 import type { ResolvedSeaConfig, SeaConfig } from './types';
 
 export function defineConfig(config: SeaConfig): SeaConfig {
@@ -14,6 +15,21 @@ export function resolveSeaConfig(
 ): ResolvedSeaConfig {
   const resolvedRoot = path.resolve(root);
   const kit = config.kit ?? {};
+  const prerenderCfg = {
+    enabled: kit.prerender?.enabled ?? true,
+    entries: kit.prerender?.entries ?? [],
+    crawl: kit.prerender?.crawl ?? true,
+    ...(kit.prerender?.default !== undefined ? { default: kit.prerender.default } : {}),
+    ...(kit.prerender?.trailingSlash !== undefined
+      ? { trailingSlash: kit.prerender.trailingSlash }
+      : {}),
+    ...(kit.prerender?.emitNotFound !== undefined
+      ? { emitNotFound: kit.prerender.emitNotFound }
+      : {}),
+    ...(kit.prerender?.formats ? { formats: kit.prerender.formats } : {}),
+    ...(kit.prerender?.markdown !== undefined ? { markdown: kit.prerender.markdown } : {}),
+    handleHttpError: kit.prerender?.handleHttpError ?? 'fail',
+  };
 
   return {
     root: resolvedRoot,
@@ -25,12 +41,11 @@ export function resolveSeaConfig(
       publicPrefix: kit.env?.publicPrefix ?? 'PUBLIC_',
       privatePrefix: kit.env?.privatePrefix ?? '',
     },
-    prerender: {
-      enabled: kit.prerender?.enabled ?? true,
-      entries: kit.prerender?.entries ?? [],
-      crawl: kit.prerender?.crawl ?? true,
-      handleHttpError: kit.prerender?.handleHttpError ?? 'fail',
-    },
+    prerender: prerenderCfg,
+    contentNegotiation: normalizeContentNegotiationConfig(
+      kit.contentNegotiation,
+      prerenderCfg
+    ),
     csrf: {
       checkOrigin: kit.csrf?.checkOrigin ?? true,
     },

@@ -287,6 +287,72 @@ export function activate(context: vscode.ExtensionContext): void {
   });
   context.subscriptions.push(definitionProvider);
 
+  // 6. CodeAction Provider (Quick Fixes & Source Fix All)
+  const codeActionProvider = vscodeApi.languages.registerCodeActionsProvider(
+    'sea',
+    {
+      provideCodeActions(doc, range, context) {
+        if (!service || !isLspEnabled()) return [];
+        syncDocument(doc);
+        const actions = service.getCodeActions(
+          doc.uri.toString(),
+          {
+            start: { line: range.start.line, character: range.start.character },
+            end: { line: range.end.line, character: range.end.character },
+          },
+          {
+            diagnostics: context.diagnostics.map((d) => ({
+              range: {
+                start: { line: d.range.start.line, character: d.range.start.character },
+                end: { line: d.range.end.line, character: d.range.end.character },
+              },
+              message: d.message,
+              source: d.source,
+              code: typeof d.code === 'object' && d.code !== null ? (d.code as any).value : d.code,
+            })),
+            only: context.only ? [context.only.value] : undefined,
+          }
+        );
+
+        return actions.map((a) => {
+          const kind =
+            a.kind === 'source.fixAll'
+              ? vscodeApi.CodeActionKind.SourceFixAll
+              : vscodeApi.CodeActionKind.QuickFix;
+          const vsAction = new vscodeApi.CodeAction(a.title, kind);
+          vsAction.isPreferred = a.isPreferred;
+          if (a.edit?.changes) {
+            const wsEdit = new vscodeApi.WorkspaceEdit();
+            for (const [editUri, edits] of Object.entries(a.edit.changes)) {
+              const targetUri = vscodeApi.Uri.parse(editUri);
+              for (const e of edits) {
+                wsEdit.replace(
+                  targetUri,
+                  new vscodeApi.Range(
+                    e.range.start.line,
+                    e.range.start.character,
+                    e.range.end.line,
+                    e.range.end.character
+                  ),
+                  e.newText
+                );
+              }
+            }
+            vsAction.edit = wsEdit;
+          }
+          return vsAction;
+        });
+      },
+    },
+    {
+      providedCodeActionKinds: [
+        vscodeApi.CodeActionKind.QuickFix,
+        vscodeApi.CodeActionKind.SourceFixAll,
+      ],
+    }
+  );
+  context.subscriptions.push(codeActionProvider);
+
   // Commands
   context.subscriptions.push(
     vscodeApi.commands.registerCommand('sea.restartServer', () => {

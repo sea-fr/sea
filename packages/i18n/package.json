@@ -1,0 +1,68 @@
+{
+  "name": "@sea/i18n",
+  "version": "1.0.0-rc.1",
+  "description": "Internationalization, Intl date/number formatting, automatic language detection, and localized routing for the Sea framework.",
+  "license": "MIT",
+  "author": "Sea Framework Authors",
+  "homepage": "https://github.com/sea-fr/sea/tree/main/packages/i18n#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sea-fr/sea.git",
+    "directory": "packages/i18n"
+  },
+  "bugs": {
+    "url": "https://github.com/sea-fr/sea/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "keywords": [
+    "sea",
+    "i18n",
+    "localization",
+    "routing",
+    "intl",
+    "translation"
+  ],
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "seaPlatform": "neutral",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@sea/reactivity": "1.0.0-rc.1",
+    "@sea/shared": "1.0.0-rc.1"
+  },
+  "peerDependencies": {
+    "@sea/router": "1.0.0-rc.1",
+    "@sea/server": "1.0.0-rc.1"
+  },
+  "peerDependenciesMeta": {
+    "@sea/router": {
+      "optional": true
+    },
+    "@sea/server": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

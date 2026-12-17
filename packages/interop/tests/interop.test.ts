@@ -5,6 +5,8 @@ import * as SeaDom from '@sea/dom';
 import * as SeaReactivity from '@sea/reactivity';
 import { mount, signal, flushSync, type ComponentFn } from '@sea/runtime';
 import {
+  adaptCustomElement,
+  createActionAdapter,
   createMountAdapter,
   createReactAdapter,
   defineSeaElement,
@@ -225,5 +227,125 @@ describe('@sea/interop', () => {
 
     app.unmount();
     expect(unmounted).toBe(true);
+  });
+
+  it('wraps vanilla JS DOM libraries into reactive Sea use:action via createActionAdapter', () => {
+    const events: string[] = [];
+
+    const chartAction = createActionAdapter<HTMLDivElement, { label: string; value: number }, { node: HTMLDivElement }>({
+      mount(node, params) {
+        events.push(`mount:${params.label}:${params.value}`);
+        node.textContent = `${params.label}=${params.value}`;
+        return { node };
+      },
+      update(handle, params) {
+        events.push(`update:${params.label}:${params.value}`);
+        handle.node.textContent = `${params.label}=${params.value}`;
+      },
+      destroy(handle) {
+        events.push('destroy');
+        handle.node.textContent = '';
+      },
+    });
+
+    const el = document.createElement('div');
+    const action = chartAction(el, { label: 'CPU', value: 42 });
+    expect(el.textContent).toBe('CPU=42');
+
+    action?.update?.({ label: 'CPU', value: 88 });
+    expect(el.textContent).toBe('CPU=88');
+
+    action?.destroy?.();
+    expect(el.textContent).toBe('');
+    expect(events).toEqual(['mount:CPU:42', 'update:CPU:88', 'destroy']);
+
+    // Without update(), createActionAdapter falls back to destroy + remount
+    const remountAction = createActionAdapter<HTMLDivElement, number, number>({
+      mount(node, val) {
+        events.push(`m:${val}`);
+        node.textContent = String(val);
+        return val;
+      },
+      destroy(val) {
+        events.push(`d:${val}`);
+      },
+    });
+    const inst = remountAction(el, 1);
+    inst?.update?.(2);
+    inst?.destroy?.();
+    expect(events.slice(-4)).toEqual(['m:1', 'd:1', 'm:2', 'd:2']);
+  });
+
+  it('consumes external Custom Elements reactively via adaptCustomElement', () => {
+    class ExtMeterElement extends HTMLElement {
+      dataPayload: unknown = null;
+      connectedCallback(): void {
+        this.setAttribute('data-connected', 'true');
+      }
+    }
+    if (!customElements.get('ext-meter')) {
+      customElements.define('ext-meter', ExtMeterElement);
+    }
+
+    const Meter = adaptCustomElement<{
+      maxCount: number;
+      active: boolean;
+      dataPayload: { items: number[] };
+      onMeterSelect?: (e: CustomEvent<number>) => void;
+    }>('ext-meter', {
+      properties: ['dataPayload'],
+      events: ['meter-select'],
+    });
+
+    const maxSig = signal(10);
+    const activeSig = signal(true);
+    const payloadSig = signal({ items: [1, 2] });
+    const onSelect = vi.fn();
+
+    const Wrapper: ComponentFn = () => {
+      const wrap = document.createElement('div');
+      const anchor = document.createComment('');
+      wrap.appendChild(anchor);
+      SeaDom.mountComponent(anchor, Meter, {
+        get maxCount() {
+          return maxSig.get();
+        },
+        get active() {
+          return activeSig.get();
+        },
+        get dataPayload() {
+          return payloadSig.get();
+        },
+        onMeterSelect: (e: CustomEvent<number>) => onSelect(e.detail),
+      });
+      return wrap;
+    };
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const app = mount(Wrapper, host);
+
+    const el = host.querySelector('ext-meter') as ExtMeterElement;
+    expect(el).not.toBeNull();
+    expect(el.getAttribute('max-count')).toBe('10');
+    expect(el.hasAttribute('active')).toBe(true);
+    expect(el.dataPayload).toEqual({ items: [1, 2] });
+
+    flushSync(() => {
+      maxSig.set(25);
+      activeSig.set(false);
+      payloadSig.set({ items: [3, 4, 5] });
+    });
+    expect(el.getAttribute('max-count')).toBe('25');
+    expect(el.hasAttribute('active')).toBe(false);
+    expect(el.dataPayload).toEqual({ items: [3, 4, 5] });
+
+    el.dispatchEvent(new CustomEvent('meter-select', { detail: 99 }));
+    expect(onSelect).toHaveBeenCalledWith(99);
+
+    app.unmount();
+    el.dispatchEvent(new CustomEvent('meter-select', { detail: 100 }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    host.remove();
   });
 });

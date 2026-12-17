@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { IsrInvalidationMode } from '@sea/server/kit';
 import { createNodeIsrStore, type NodeIsrStoreOptions } from './isr-node';
+import { serializeContentNegotiationConfig } from './markdown';
 import type { SeaAdapter, SeaBuilder } from './types';
 
 export { createNodeIsrStore, type NodeIsrStoreOptions };
@@ -59,6 +60,15 @@ export function adapterNode(options: NodeAdapterOptions = {}): SeaAdapter {
       builder.writeServer(serverDest);
       builder.writePrerendered(prerenderedDest);
 
+      const serializedNeg = serializeContentNegotiationConfig(builder.config.contentNegotiation);
+      const negLine = serializedNeg
+        ? `  contentNegotiation: ${JSON.stringify(serializedNeg)},`
+        : null;
+      const negEnabled = Boolean(serializedNeg);
+      const negAcceptEnabled = Boolean(
+        serializedNeg && builder.config.contentNegotiation?.markdownEnabled && builder.config.contentNegotiation?.acceptHeader
+      );
+
       const isrInitLines: string[] = [];
       if (isrEnabled) {
         const cacheDirOpt = isrCfg && isrCfg.cacheDir ? JSON.stringify(isrCfg.cacheDir) : 'null';
@@ -86,6 +96,7 @@ export function adapterNode(options: NodeAdapterOptions = {}): SeaAdapter {
           `});`,
           `const handler = createSeaHandler(serverManifest, {`,
           `  csrfCheckOrigin: ${JSON.stringify(builder.config.csrf.checkOrigin)},`,
+          ...(negLine ? [negLine] : []),
           `  isr: {`,
           `    store: isrStore,`,
           `    defaultExpiration: ${defaultExpOpt},`,
@@ -100,6 +111,7 @@ export function adapterNode(options: NodeAdapterOptions = {}): SeaAdapter {
           `export const isrStore = null;`,
           `const handler = createSeaHandler(serverManifest, {`,
           `  csrfCheckOrigin: ${JSON.stringify(builder.config.csrf.checkOrigin)},`,
+          ...(negLine ? [negLine] : []),
           `  isr: false,`,
           `});`
         );
@@ -111,15 +123,18 @@ import http from 'node:http';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { createSeaHandler, createNodeIsrStore } from '@sea/kit';
+import { createSeaHandler, createNodeIsrStore, prefersMarkdownAccept } from '@sea/kit';
 import serverManifest from './server/manifest.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.join(__dirname, 'client');
 const prerenderedDir = path.join(__dirname, 'prerendered');
+const NEG_ACCEPT_ENABLED = ${JSON.stringify(negAcceptEnabled)};
+const NEG_ENABLED = ${JSON.stringify(negEnabled)};
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -136,7 +151,7 @@ const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-function safeResolveAsset(baseDir, urlPathname) {
+function safeResolveAsset(baseDir, urlPathname, preferMarkdown = false) {
   let decoded;
   try {
     decoded = decodeURIComponent(urlPathname);
@@ -145,6 +160,16 @@ function safeResolveAsset(baseDir, urlPathname) {
   }
   const normalizedRel = decoded.replace(/^\\/+/, '');
   const resolvedBase = path.resolve(baseDir);
+  if (preferMarkdown && !normalizedRel.endsWith('.md') && !path.extname(normalizedRel)) {
+    const mdCandidate = path.resolve(
+      resolvedBase,
+      normalizedRel ? normalizedRel.replace(/\\/+$/, '') + '.md' : 'index.md'
+    );
+    if (mdCandidate.startsWith(resolvedBase + path.sep) && fs.existsSync(mdCandidate) && fs.statSync(mdCandidate).isFile()) {
+      return mdCandidate;
+    }
+    return null;
+  }
   const candidate = path.resolve(resolvedBase, normalizedRel);
   if (candidate !== resolvedBase && !candidate.startsWith(resolvedBase + path.sep)) {
     return null;
@@ -168,13 +193,20 @@ export function createNodeRequestListener(customHandler = handler) {
     const fullUrl = new URL(req.url || '/', \`\${proto}://\${host}\`);
 
     if (req.method === 'GET' || req.method === 'HEAD') {
-      const staticFile = safeResolveAsset(prerenderedDir, fullUrl.pathname) || safeResolveAsset(clientDir, fullUrl.pathname);
+      const wantsMarkdown = NEG_ACCEPT_ENABLED && prefersMarkdownAccept(req.headers.accept);
+      const staticFile = wantsMarkdown
+        ? safeResolveAsset(prerenderedDir, fullUrl.pathname, true)
+        : (safeResolveAsset(prerenderedDir, fullUrl.pathname, false) || safeResolveAsset(clientDir, fullUrl.pathname, false));
       if (staticFile) {
         const ext = path.extname(staticFile).toLowerCase();
         const mime = MIME_TYPES[ext] || 'application/octet-stream';
         const stat = fs.statSync(staticFile);
         const etag = 'W/"' + stat.size.toString(16) + '-' + Math.floor(stat.mtimeMs).toString(16) + '"';
         res.setHeader('ETag', etag);
+
+        if (NEG_ENABLED && (ext === '.html' || ext === '.md')) {
+          res.setHeader('Vary', 'Accept');
+        }
 
         if (fullUrl.pathname.startsWith('/assets/')) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');

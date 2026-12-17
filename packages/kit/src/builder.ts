@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import type {
   BuilderLogger,
   PrerenderedPage,
@@ -7,6 +8,19 @@ import type {
   SeaBuilder,
   ServerManifest,
 } from './types';
+
+const DEFAULT_COMPRESSIBLE_EXTS = new Set([
+  '.html',
+  '.js',
+  '.mjs',
+  '.css',
+  '.svg',
+  '.json',
+  '.md',
+  '.xml',
+  '.txt',
+  '.wasm',
+]);
 
 function copyRecursive(
   src: string,
@@ -105,6 +119,64 @@ export function createSeaBuilder(options: CreateSeaBuilderOptions): SeaBuilder {
       const dir = path.join(options.config.root, '.sea', 'output', name);
       fs.mkdirSync(dir, { recursive: true });
       return dir;
+    },
+
+    async compress(
+      dir: string,
+      opts?: {
+        readonly gzip?: boolean;
+        readonly brotli?: boolean;
+        readonly minBytes?: number;
+        readonly extensions?: readonly string[];
+      }
+    ): Promise<void> {
+      const resolvedDir = path.resolve(dir);
+      if (!fs.existsSync(resolvedDir)) return;
+
+      const useGzip = opts?.gzip !== false;
+      const useBrotli = opts?.brotli !== false;
+      if (!useGzip && !useBrotli) return;
+
+      const minBytes = Math.max(0, opts?.minBytes ?? 1024);
+      const allowedExts =
+        opts?.extensions && opts.extensions.length > 0
+          ? new Set(
+              opts.extensions.map((e) =>
+                e.startsWith('.') ? e.toLowerCase() : `.${e.toLowerCase()}`
+              )
+            )
+          : DEFAULT_COMPRESSIBLE_EXTS;
+
+      const visit = (currentDir: string): void => {
+        for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+          const full = path.join(currentDir, entry.name);
+          if (entry.isDirectory()) {
+            visit(full);
+            continue;
+          }
+          if (!entry.isFile()) continue;
+          const ext = path.extname(entry.name).toLowerCase();
+          if (ext === '.gz' || ext === '.br' || !allowedExts.has(ext)) continue;
+
+          const raw = fs.readFileSync(full);
+          if (raw.byteLength < minBytes) continue;
+
+          if (useGzip) {
+            const gzOut = zlib.gzipSync(raw, { level: 9 });
+            fs.writeFileSync(`${full}.gz`, gzOut);
+          }
+          if (useBrotli) {
+            const brOut = zlib.brotliCompressSync(raw, {
+              params: {
+                [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+              },
+            });
+            fs.writeFileSync(`${full}.br`, brOut);
+          }
+        }
+      };
+
+      visit(resolvedDir);
     },
   };
 }

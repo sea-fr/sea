@@ -5,6 +5,7 @@ import {
   findEdgeMiddlewareFile,
   prebundleEdgeEntry,
 } from './edge-bundler';
+import { serializeContentNegotiationConfig } from './markdown';
 import type { SeaAdapter, SeaBuilder } from './types';
 
 export interface NetlifyAdapterOptions {
@@ -81,10 +82,15 @@ export function adapterNetlify(options: NetlifyAdapterOptions = {}): SeaAdapter 
             ? `./${mwImportSpecifier}`
             : mwImportSpecifier;
 
+        const serializedNeg = serializeContentNegotiationConfig(builder.config.contentNegotiation);
+
         const handlerOptsLines: string[] = [
           `  runtime: 'netlify-edge',`,
           `  csrfCheckOrigin: ${JSON.stringify(builder.config.csrf.checkOrigin)},`,
         ];
+        if (serializedNeg) {
+          handlerOptsLines.push(`  contentNegotiation: ${JSON.stringify(serializedNeg)},`);
+        }
         if (clientScript) {
           handlerOptsLines.push(`  clientScript: ${JSON.stringify(clientScript)},`);
         }
@@ -187,9 +193,14 @@ export default function (request, context = {}) {
         builder.mkdirp(funcsDir);
         builder.writeServer(path.join(funcsDir, '_server'));
 
+        const serializedNeg = serializeContentNegotiationConfig(builder.config.contentNegotiation);
+
         const nodeHandlerOpts: string[] = [
           `  csrfCheckOrigin: ${JSON.stringify(builder.config.csrf.checkOrigin)},`,
         ];
+        if (serializedNeg) {
+          nodeHandlerOpts.push(`  contentNegotiation: ${JSON.stringify(serializedNeg)},`);
+        }
         if (clientScript) {
           nodeHandlerOpts.push(`  clientScript: ${JSON.stringify(clientScript)},`);
         }

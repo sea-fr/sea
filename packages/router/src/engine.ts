@@ -8,8 +8,10 @@ import {
   captureWindowScroll,
   createBrowserHistory,
   createMemoryHistory,
+  ensureHistoryEntryKey,
   getHistoryEntryKey,
   restoreWindowScroll,
+  scrollToHashTarget,
 } from './history';
 import { deserializeHydrationError } from './hydration';
 import { normalizeRoutes } from './manifest';
@@ -39,11 +41,14 @@ import type {
   RouteQuery,
   Router,
   RouterOptions,
+  ScrollBehaviorMode,
   ScrollPosition,
+  ScrollRestoreOptions,
   SubmitOptions,
 } from './types';
 
 const MAX_REDIRECTS = 10;
+const MAX_SCROLL_ENTRIES = 50;
 
 const ROUTER_STATE_KEY = Symbol.for('@sea/router.runtimeContext');
 
@@ -167,10 +172,80 @@ export function createCoreRouterFromManifest(
         }));
 
   const scrollRestoration = options.scrollRestoration ?? 'auto';
+  const defaultScrollBehavior: ScrollBehaviorMode = options.scrollBehavior ?? 'auto';
+  const defaultHashBehavior: ScrollBehaviorMode =
+    options.hashScrollBehavior ?? (options.scrollBehavior === 'instant' ? 'instant' : 'smooth');
+  const defaultScrollOffset = options.scrollOffset;
+  const persistScroll = Boolean(options.persistScroll);
+  const scrollStorageKey = `__sea_router_scroll__:${manifest.base}`;
   const defaultViewTransition = Boolean(options.viewTransition);
   let currentManifest = manifest;
   let matcher = createRouteMatcher(currentManifest);
-  const scrollPositions = new Map<string, ScrollPosition>();
+  const entryScrollPositions = new Map<string, ScrollPosition>();
+  const routeScrollPositions = new Map<string, ScrollPosition>();
+
+  const setBoundedScroll = (
+    map: Map<string, ScrollPosition>,
+    key: string,
+    pos: ScrollPosition
+  ): void => {
+    if (!key) return;
+    if (map.has(key)) {
+      map.delete(key);
+    }
+    map.set(key, { x: pos.x, y: pos.y });
+    if (map.size > MAX_SCROLL_ENTRIES) {
+      const oldest = map.keys().next();
+      if (!oldest.done) {
+        map.delete(oldest.value);
+      }
+    }
+  };
+
+  const toRouteScrollKey = (loc: RouteLocation): string => `${loc.pathname}${loc.search}`;
+
+  const savePersistedScroll = (): void => {
+    if (!persistScroll || !win) return;
+    try {
+      const storage = win.sessionStorage;
+      if (!storage) return;
+      const payload = {
+        entries: Array.from(entryScrollPositions.entries()),
+        routes: Array.from(routeScrollPositions.entries()),
+      };
+      storage.setItem(scrollStorageKey, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota or security errors
+    }
+  };
+
+  if (persistScroll && win) {
+    try {
+      const raw = win.sessionStorage?.getItem(scrollStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          entries?: [string, ScrollPosition][];
+          routes?: [string, ScrollPosition][];
+        };
+        if (Array.isArray(parsed.entries)) {
+          for (const item of parsed.entries) {
+            if (Array.isArray(item) && typeof item[0] === 'string' && item[1] && typeof item[1].x === 'number' && typeof item[1].y === 'number') {
+              setBoundedScroll(entryScrollPositions, item[0], item[1]);
+            }
+          }
+        }
+        if (Array.isArray(parsed.routes)) {
+          for (const item of parsed.routes) {
+            if (Array.isArray(item) && typeof item[0] === 'string' && item[1] && typeof item[1].x === 'number' && typeof item[1].y === 'number') {
+              setBoundedScroll(routeScrollPositions, item[0], item[1]);
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore invalid or inaccessible sessionStorage
+    }
+  }
 
   const componentCache = new Map<string, SeaComponent<Record<string, unknown>>>();
   const errorCache = new Map<string, RouteErrorComponent>();
@@ -467,17 +542,170 @@ export function createCoreRouterFromManifest(
   let initialReadyDone = hasHydratedPayload;
   let readyPromise: Promise<void> | null = null;
 
+  let activeEntryKey = win ? ensureHistoryEntryKey(win) : '';
+  let activeRouteKey = toRouteScrollKey(initialLocation);
+  let isApplyingScroll = false;
+  let hashScrollToken = 0;
+  let pendingHashRaf: number | null = null;
+  let pendingHashTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const cancelPendingHashScroll = (): void => {
+    hashScrollToken++;
+    if (pendingHashRaf !== null && win && typeof win.cancelAnimationFrame === 'function') {
+      win.cancelAnimationFrame(pendingHashRaf);
+      pendingHashRaf = null;
+    }
+    if (pendingHashTimer !== null) {
+      clearTimeout(pendingHashTimer);
+      pendingHashTimer = null;
+    }
+  };
+
+  const runWithApplyingScroll = (fn: () => void): void => {
+    isApplyingScroll = true;
+    try {
+      fn();
+    } finally {
+      isApplyingScroll = false;
+    }
+  };
+
+  const applyHashScroll = (
+    hash: string,
+    behavior?: ScrollBehaviorMode,
+    fallbackToTop = true
+  ): void => {
+    if (!win || !hash || hash.length <= 1) return;
+    cancelPendingHashScroll();
+    const myHashToken = hashScrollToken;
+    const restoreOpts: ScrollRestoreOptions = {
+      behavior: behavior ?? defaultHashBehavior,
+      offset: defaultScrollOffset,
+    };
+
+    let hitNow = false;
+    runWithApplyingScroll(() => {
+      hitNow = scrollToHashTarget(win, hash, restoreOpts);
+    });
+    if (hitNow) return;
+
+    queueMicrotask(() => {
+      if (disposed || myHashToken !== hashScrollToken || !win) return;
+      let hitMicro = false;
+      runWithApplyingScroll(() => {
+        hitMicro = scrollToHashTarget(win, hash, restoreOpts);
+      });
+      if (hitMicro) return;
+
+      const retryOnFrame = (): void => {
+        pendingHashRaf = null;
+        pendingHashTimer = null;
+        if (disposed || myHashToken !== hashScrollToken || !win) return;
+        let hitRetry = false;
+        runWithApplyingScroll(() => {
+          hitRetry = scrollToHashTarget(win, hash, restoreOpts);
+        });
+        if (!hitRetry && fallbackToTop) {
+          runWithApplyingScroll(() => {
+            restoreWindowScroll(win, '', undefined, {
+              behavior: defaultScrollBehavior,
+              offset: defaultScrollOffset,
+            });
+          });
+        }
+      };
+
+      if (typeof win.requestAnimationFrame === 'function') {
+        pendingHashRaf = win.requestAnimationFrame(retryOnFrame);
+      } else {
+        pendingHashTimer = setTimeout(retryOnFrame, 16);
+      }
+    });
+  };
+
+  const recordActiveScroll = (): ScrollPosition | undefined => {
+    if (!win || scrollRestoration === 'none') return undefined;
+    const pos = captureWindowScroll(win);
+    const entryKey = activeEntryKey || getHistoryEntryKey(win);
+    const routeKey = activeRouteKey || toRouteScrollKey(routeSignal.peek().location);
+    setBoundedScroll(entryScrollPositions, entryKey, pos);
+    setBoundedScroll(routeScrollPositions, routeKey, pos);
+    if (persistScroll) {
+      savePersistedScroll();
+    }
+    return pos;
+  };
+
+  let prevHistoryScrollRestoration: ScrollRestoration | undefined;
+  let didOverrideHistoryScroll = false;
+  if (usingBrowser && win && scrollRestoration !== 'none') {
+    try {
+      if ('scrollRestoration' in win.history) {
+        prevHistoryScrollRestoration = win.history.scrollRestoration;
+        win.history.scrollRestoration = 'manual';
+        didOverrideHistoryScroll = true;
+      }
+    } catch {
+      // Ignore read-only history.scrollRestoration implementations
+    }
+  }
+
+  let unlistenWindowScroll = () => {};
+  let unlistenHashChange = () => {};
+  if (win) {
+    if (scrollRestoration !== 'none') {
+      const onWindowScroll = (): void => {
+        if (disposed || isApplyingScroll) return;
+        recordActiveScroll();
+      };
+      win.addEventListener('scroll', onWindowScroll, { passive: true });
+      unlistenWindowScroll = () => {
+        win.removeEventListener('scroll', onWindowScroll);
+      };
+    }
+
+    const onHashChange = (): void => {
+      if (disposed) return;
+      const nextLoc = history.currentLocation();
+      const current = routeSignal.peek();
+      if (nextLoc.fullPath !== current.location.fullPath) {
+        const nextMatch = toMatchedRoute(nextLoc.fullPath, current.data, current.resolved);
+        activeRouteKey = toRouteScrollKey(nextMatch.location);
+        routeSignal.set(nextMatch);
+      }
+      if (scrollRestoration !== 'none' && scrollRestoration !== 'manual' && nextLoc.hash) {
+        applyHashScroll(nextLoc.hash, defaultHashBehavior, false);
+      }
+    };
+    win.addEventListener('hashchange', onHashChange);
+    unlistenHashChange = () => {
+      win.removeEventListener('hashchange', onHashChange);
+    };
+  }
+
+  const normalizeRouteKeyArg = (pathOrRoute?: string): string => {
+    if (pathOrRoute === undefined) {
+      return toRouteScrollKey(routeSignal.peek().location);
+    }
+    const trimmed = pathOrRoute.trim();
+    if (!trimmed || trimmed.startsWith('#')) {
+      return toRouteScrollKey(routeSignal.peek().location);
+    }
+    const parsed = parseLocation(trimmed, currentManifest.base);
+    return toRouteScrollKey(parsed);
+  };
+
   const commitRoute = (
     nextMatch: MatchedRoute,
     mode: 'push' | 'replace' | 'pop' | 'none',
     state?: unknown,
-    scrollOpt?: ScrollPosition | false,
+    scrollOpt?: ScrollPosition | boolean,
     err: unknown = null,
-    viewTransitionOpt?: boolean
+    viewTransitionOpt?: boolean,
+    scrollBehaviorOpt?: ScrollBehaviorMode
   ): void => {
-    if (win && scrollRestoration === 'auto' && mode !== 'pop' && mode !== 'none') {
-      const currentKey = getHistoryEntryKey(win);
-      scrollPositions.set(currentKey, captureWindowScroll(win));
+    if (win && scrollRestoration !== 'none' && mode !== 'pop' && mode !== 'none') {
+      recordActiveScroll();
     }
 
     if (mode === 'push') {
@@ -486,7 +714,13 @@ export function createCoreRouterFromManifest(
       history.replace(nextMatch.location.fullPath, state);
     }
 
+    if (win) {
+      activeEntryKey = ensureHistoryEntryKey(win);
+    }
+    activeRouteKey = toRouteScrollKey(nextMatch.location);
+
     const applyState = (): void => {
+      cancelPendingHashScroll();
       markRouterCancelled(router, false);
       batch(() => {
         routeSignal.set(nextMatch);
@@ -494,17 +728,90 @@ export function createCoreRouterFromManifest(
         navigatingSignal.set(false);
       });
 
-      if (win && scrollRestoration !== 'none' && mode !== 'none') {
-        if (mode === 'pop') {
-          const saved =
-            scrollRestoration === 'auto'
-              ? scrollPositions.get(getHistoryEntryKey(win))
-              : undefined;
-          restoreWindowScroll(win, nextMatch.location.hash, saved ?? false);
-        } else if (scrollRestoration === 'auto' || scrollOpt !== undefined) {
-          restoreWindowScroll(win, nextMatch.location.hash, scrollOpt);
+      if (!win || scrollRestoration === 'none' || mode === 'none') {
+        return;
+      }
+
+      if (scrollOpt === false) {
+        return;
+      }
+
+      if (scrollOpt && typeof scrollOpt === 'object') {
+        runWithApplyingScroll(() => {
+          restoreWindowScroll(win, nextMatch.location.hash, scrollOpt, {
+            behavior: scrollBehaviorOpt ?? defaultScrollBehavior,
+            offset: defaultScrollOffset,
+          });
+        });
+        return;
+      }
+
+      if (scrollRestoration === 'manual' && scrollOpt === undefined) {
+        return;
+      }
+
+      if (mode === 'pop') {
+        const entrySaved = entryScrollPositions.get(activeEntryKey);
+        const routeSaved =
+          !entrySaved && scrollRestoration === 'per-route'
+            ? routeScrollPositions.get(activeRouteKey)
+            : undefined;
+        const saved = entrySaved ?? routeSaved;
+
+        if (saved) {
+          runWithApplyingScroll(() => {
+            restoreWindowScroll(win, nextMatch.location.hash, saved, {
+              behavior:
+                scrollBehaviorOpt ??
+                (defaultScrollBehavior === 'smooth' ? 'smooth' : 'instant'),
+              offset: defaultScrollOffset,
+            });
+          });
+        } else if (nextMatch.location.hash) {
+          applyHashScroll(
+            nextMatch.location.hash,
+            scrollBehaviorOpt ?? defaultHashBehavior,
+            false
+          );
+        }
+        return;
+      }
+
+      if (nextMatch.location.hash && scrollOpt !== true) {
+        applyHashScroll(
+          nextMatch.location.hash,
+          scrollBehaviorOpt ?? defaultHashBehavior,
+          true
+        );
+        return;
+      }
+
+      if (scrollRestoration === 'per-route' && scrollOpt !== true) {
+        const savedRoute = routeScrollPositions.get(activeRouteKey);
+        if (savedRoute) {
+          runWithApplyingScroll(() => {
+            restoreWindowScroll(win, '', savedRoute, {
+              behavior:
+                scrollBehaviorOpt ??
+                (defaultScrollBehavior === 'smooth' ? 'smooth' : 'instant'),
+              offset: defaultScrollOffset,
+            });
+          });
+          return;
         }
       }
+
+      runWithApplyingScroll(() => {
+        restoreWindowScroll(
+          win,
+          nextMatch.location.hash,
+          scrollOpt === true ? undefined : scrollOpt,
+          {
+            behavior: scrollBehaviorOpt ?? defaultScrollBehavior,
+            offset: defaultScrollOffset,
+          }
+        );
+      });
     };
 
     const doc = win?.document as unknown as
@@ -513,13 +820,31 @@ export function createCoreRouterFromManifest(
     const useTransition =
       (viewTransitionOpt ?? defaultViewTransition) &&
       doc &&
-      typeof doc.startViewTransition === 'function';
+      typeof doc.startViewTransition === 'function' &&
+      !(doc as any).hidden &&
+      (doc as any).visibilityState === 'visible' &&
+      !(win as unknown as { __seaIsTransitioning?: boolean }).__seaIsTransitioning;
 
     if (useTransition) {
-      doc.startViewTransition!(() => {
+      (win as unknown as { __seaIsTransitioning?: boolean }).__seaIsTransitioning = true;
+      try {
+        const vt = doc.startViewTransition!(() => {
+          applyState();
+          flushSync();
+        });
+        (vt as any)?.ready?.catch(() => {});
+        (vt as any)?.updateCallbackDone?.catch(() => {});
+        ((vt as any)?.finished ?? Promise.resolve()).catch(() => {}).finally(() => {
+          if (win) {
+            (win as unknown as { __seaIsTransitioning?: boolean }).__seaIsTransitioning = false;
+          }
+        });
+      } catch {
+        if (win) {
+          (win as unknown as { __seaIsTransitioning?: boolean }).__seaIsTransitioning = false;
+        }
         applyState();
-        flushSync();
-      });
+      }
     } else {
       applyState();
     }
@@ -930,7 +1255,15 @@ export function createCoreRouterFromManifest(
         );
       }
 
-      const targetPath = buildPath(to, {
+      const current = routeSignal.peek();
+      let rawTarget: string = to;
+      if (typeof rawTarget === 'string' && rawTarget.trim().startsWith('#')) {
+        rawTarget = `${current.location.pathname}${current.location.search}${rawTarget.trim()}`;
+      } else if (rawTarget === '' && navOptions?.hash) {
+        rawTarget = `${current.location.pathname}${current.location.search}`;
+      }
+
+      const targetPath = buildPath(rawTarget, {
         params: navOptions?.params as Record<string, string> | undefined,
         query: navOptions?.query,
         hash: navOptions?.hash,
@@ -944,7 +1277,6 @@ export function createCoreRouterFromManifest(
       }
 
       const targetLoc = parseLocation(targetPath, currentManifest.base);
-      const current = routeSignal.peek();
 
       // Exact same fullPath without replace/revalidate -> no-op + scroll
       if (
@@ -952,8 +1284,31 @@ export function createCoreRouterFromManifest(
         !navOptions?.replace &&
         !navOptions?.revalidate
       ) {
-        if (win && targetLoc.hash && scrollRestoration !== 'none') {
-          restoreWindowScroll(win, targetLoc.hash, navOptions?.scroll);
+        if (win && scrollRestoration !== 'none') {
+          if (navOptions?.scroll === false) {
+            return true;
+          }
+          if (navOptions?.scroll && typeof navOptions.scroll === 'object') {
+            runWithApplyingScroll(() => {
+              restoreWindowScroll(win, targetLoc.hash, navOptions.scroll, {
+                behavior: navOptions?.scrollBehavior ?? defaultScrollBehavior,
+                offset: defaultScrollOffset,
+              });
+            });
+          } else if (targetLoc.hash) {
+            applyHashScroll(
+              targetLoc.hash,
+              navOptions?.scrollBehavior ?? defaultHashBehavior,
+              false
+            );
+          } else if (navOptions?.scroll === true) {
+            runWithApplyingScroll(() => {
+              restoreWindowScroll(win, '', true, {
+                behavior: navOptions?.scrollBehavior ?? defaultScrollBehavior,
+                offset: defaultScrollOffset,
+              });
+            });
+          }
         }
         return true;
       }
@@ -971,7 +1326,8 @@ export function createCoreRouterFromManifest(
           navOptions?.state,
           navOptions?.scroll,
           null,
-          navOptions?.viewTransition
+          navOptions?.viewTransition,
+          navOptions?.scrollBehavior
         );
         return true;
       }
@@ -1011,7 +1367,8 @@ export function createCoreRouterFromManifest(
             navOptions?.state,
             navOptions?.scroll,
             result.error,
-            navOptions?.viewTransition
+            navOptions?.viewTransition,
+            navOptions?.scrollBehavior
           );
           throw result.error;
         }
@@ -1022,7 +1379,8 @@ export function createCoreRouterFromManifest(
           navOptions?.state,
           navOptions?.scroll,
           null,
-          navOptions?.viewTransition
+          navOptions?.viewTransition,
+          navOptions?.scrollBehavior
         );
         return true;
       } catch (err) {
@@ -1547,9 +1905,44 @@ export function createCoreRouterFromManifest(
         });
     },
 
+    getScrollPosition(pathOrRoute?: string): ScrollPosition | undefined {
+      if (disposed) return undefined;
+      const key = normalizeRouteKeyArg(pathOrRoute);
+      const saved = routeScrollPositions.get(key);
+      return saved ? { x: saved.x, y: saved.y } : undefined;
+    },
+
+    saveScrollPosition(pathOrRoute?: string): ScrollPosition | undefined {
+      if (disposed || !win || scrollRestoration === 'none') return undefined;
+      const pos = captureWindowScroll(win);
+      const routeKey = normalizeRouteKeyArg(pathOrRoute);
+      setBoundedScroll(routeScrollPositions, routeKey, pos);
+      if (pathOrRoute === undefined) {
+        const entryKey = activeEntryKey || getHistoryEntryKey(win);
+        setBoundedScroll(entryScrollPositions, entryKey, pos);
+      }
+      if (persistScroll) {
+        savePersistedScroll();
+      }
+      return { x: pos.x, y: pos.y };
+    },
+
+    clearScrollPositions(): void {
+      entryScrollPositions.clear();
+      routeScrollPositions.clear();
+      if (persistScroll && win) {
+        try {
+          win.sessionStorage?.removeItem(scrollStorageKey);
+        } catch {
+          // Ignore sessionStorage errors
+        }
+      }
+    },
+
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      cancelPendingHashScroll();
       if (activeAbortController) {
         activeAbortController.abort();
         activeAbortController = null;
@@ -1562,7 +1955,17 @@ export function createCoreRouterFromManifest(
       inflightPrefetches.clear();
       unlistenHistory();
       unlistenClicks();
-      scrollPositions.clear();
+      unlistenWindowScroll();
+      unlistenHashChange();
+      if (didOverrideHistoryScroll && win && prevHistoryScrollRestoration !== undefined) {
+        try {
+          win.history.scrollRestoration = prevHistoryScrollRestoration;
+        } catch {
+          // Ignore read-only history.scrollRestoration errors
+        }
+      }
+      entryScrollPositions.clear();
+      routeScrollPositions.clear();
       componentCache.clear();
       errorCache.clear();
       moduleMetaCache.clear();

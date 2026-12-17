@@ -21,6 +21,7 @@ export {
   isBooleanAttribute,
   escapeHtml,
   escapeAttr,
+  normalizeHtmlEntities,
   isSafeUrl,
 } from './html';
 

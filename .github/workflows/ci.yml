@@ -38,8 +38,19 @@ jobs:
       - name: Typecheck
         run: npm run lint
 
+      - name: Sea template & type check
+        run: npm run check
+
       - name: Run test suite
         run: npm test
+
+      - name: Install Playwright Chromium
+        if: matrix.node == '22'
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E suite
+        if: matrix.node == '22'
+        run: npm run test:e2e
 
       - name: Run code & security audit
         run: npm run pr:review -- --all

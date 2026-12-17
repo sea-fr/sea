@@ -1,0 +1,25 @@
+<script lang="ts">
+  let count = state(0);
+  const doubled = derive(() => count * 2);
+
+  function increment() {
+    count++;
+  }
+</script>
+
+<template>
+  <main class="shell">
+    <h1>spa</h1>
+    <p>Count: {count} (double: {doubled})</p>
+    <button onclick={increment}>Increment</button>
+  </main>
+</template>
+
+<style>
+  .shell {
+    font-family: system-ui, sans-serif;
+    max-width: 640px;
+    margin: 48px auto;
+    padding: 24px;
+  }
+</style>

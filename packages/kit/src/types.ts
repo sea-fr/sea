@@ -1,3 +1,4 @@
+import type { StreamTimeoutBehavior } from '@sea/server';
 import type {
   ActionFailure,
   IsrInvalidationMode,
@@ -31,6 +32,29 @@ export type RequestHandlerFn = (
 
 export type IsrCacheStatus = 'HIT' | 'MISS' | 'STALE' | 'BYPASS';
 
+export interface RouteCacheConfig {
+  /** Visibility scope: `'public'` (CDN + browser), `'private'` (browser only), or `'no-store'` (disable caching). */
+  readonly scope?: 'public' | 'private' | 'no-store';
+  /** Browser `max-age` in seconds. */
+  readonly maxAge?: number;
+  /** Shared proxy / CDN `s-maxage` in seconds. */
+  readonly sMaxAge?: number;
+  /** `stale-while-revalidate` window in seconds. */
+  readonly staleWhileRevalidate?: number;
+  /** `stale-if-error` window in seconds. */
+  readonly staleIfError?: number;
+  /** Emit `must-revalidate` directive. */
+  readonly mustRevalidate?: boolean;
+  /** Emit `immutable` directive. */
+  readonly immutable?: boolean;
+  /** Additional `Vary` header name(s) (e.g. `['Accept-Language', 'Accept-Encoding']`). */
+  readonly vary?: string | readonly string[];
+  /** Automatically compute weak `ETag` & respond `304 Not Modified` on matching `If-None-Match` GET/HEAD requests. Defaults to `true` when route caching is configured. */
+  readonly etag?: boolean;
+}
+
+export type CacheControlOption = boolean | number | string | RouteCacheConfig;
+
 export interface IsrRouteConfig {
   /** Expiration / revalidation interval in seconds (`0` = always stale / immediate SWR, `false` = never time-expire / tag-only). Defaults to `60`. */
   readonly expiration?: number | false;
@@ -38,10 +62,14 @@ export interface IsrRouteConfig {
   readonly revalidate?: number | false;
   /** Optional stale window in seconds beyond `expiration` (`stale-while-revalidate=<N>`). When omitted, stale responses remain servable until invalidated or evicted. */
   readonly staleWhileRevalidate?: number;
+  /** Optional `stale-if-error=<N>` directive emitted in `Cache-Control`. */
+  readonly staleIfError?: number;
   /** Static dependency tags registered for every cached entry of this route alongside runtime `event.depends(...)`. */
   readonly tags?: readonly string[];
   /** Query parameters that vary cache keys (`false` / `[]` = ignore query string, `true` = vary on all params, `string[]` = allowlisted query keys). */
   readonly allowQuery?: boolean | readonly string[];
+  /** Request headers included in ISR cache key isolation (e.g. `['accept-language', 'x-tenant']`). */
+  readonly varyHeaders?: readonly string[];
   /** Optional bypass secret token allowing on-demand cache regeneration (`x-sea-isr-bypass` / `x-prerender-revalidate`). */
   readonly bypassToken?: string;
 }
@@ -59,6 +87,7 @@ export interface IsrCacheEntry {
   readonly staleAt: number | null;
   readonly expireAt: number | null;
   readonly invalidatedMode?: IsrInvalidationMode;
+  readonly etag?: string;
 }
 
 export interface IsrLookupResult {
@@ -117,8 +146,106 @@ export interface SeaKitIsrOptions {
   readonly now?: () => number;
 }
 
+export type PrerenderFormat = 'html' | 'md' | 'markdown';
+
+export type PrerenderParamValue = string | readonly string[];
+
+export type PrerenderEntrySeed =
+  | string
+  | Readonly<Record<string, PrerenderParamValue>>;
+
+export type PrerenderRouteEntriesInput =
+  | readonly PrerenderEntrySeed[]
+  | (() =>
+      | readonly PrerenderEntrySeed[]
+      | Promise<readonly PrerenderEntrySeed[]>);
+
+export type PrerenderEntriesOption =
+  | readonly (
+      | string
+      | (() => string | readonly string[] | Promise<string | readonly string[]>)
+    )[]
+  | (() =>
+      | readonly PrerenderEntrySeed[]
+      | Promise<readonly PrerenderEntrySeed[]>)
+  | Readonly<Record<string, PrerenderRouteEntriesInput>>;
+
+export interface MarkdownRenderContext {
+  readonly event: RequestEvent;
+  readonly params: Readonly<Record<string, string>>;
+  readonly url: URL;
+  readonly routePath: string;
+  readonly title?: string;
+  readonly data?: Readonly<Record<string, unknown>>;
+  readonly html: string;
+}
+
+export interface MarkdownTransformContext {
+  readonly html: string;
+  readonly routePath: string;
+  readonly title?: string;
+  readonly data?: Readonly<Record<string, unknown>>;
+  readonly params: Readonly<Record<string, string>>;
+  readonly url: URL;
+}
+
+export interface PrerenderMarkdownOptions {
+  /** Include YAML frontmatter (`title`, `description`, `url`, `canonical`) at top of generated `.md`. Defaults to `true`. */
+  readonly frontmatter?: boolean;
+  /** Target root element/selector when extracting main page content (e.g. `'main'`, `'article'`, `'.docs'`, `'#content'`, `'body'`). Defaults to `'main'`. */
+  readonly mainSelector?: string;
+  /** HTML tag names stripped before Markdown conversion. Defaults to `['script', 'style', 'noscript', 'template', 'svg', 'nav', 'footer']`. */
+  readonly stripTags?: readonly string[];
+  /** Optional site base URL used for canonical/frontmatter URLs. */
+  readonly baseUrl?: string;
+  /** Optional custom Markdown renderer or post-processor hook. */
+  readonly transform?: (ctx: MarkdownTransformContext) => string | Promise<string>;
+}
+
+export interface ContentNegotiationConfig {
+  /** Enable built-in content negotiation (`Accept: text/markdown` & `*.md` companion routes). Defaults to `true` when object is passed. */
+  readonly enabled?: boolean;
+  /** Supported response formats (`'html'`, `'md'`). Defaults to `['html', 'md']` when enabled. */
+  readonly formats?: readonly PrerenderFormat[];
+  /** Serve Markdown when URL ends with `.md` (e.g. `/docs/intro.md`, `/index.md`). Defaults to `true`. */
+  readonly dotMdExtension?: boolean;
+  /** Serve Markdown when `Accept` header prefers `text/markdown` over `text/html`. Defaults to `true`. */
+  readonly acceptHeader?: boolean;
+  /** Emit `<link rel="alternate" type="text/markdown" href="...">` in HTML `<head>` plus `Vary: Accept` header. Defaults to `true`. */
+  readonly alternateLink?: boolean;
+  /** Emit companion `.md` files during `prerenderSite` / `sea build`. Defaults to `true` when markdown is enabled. */
+  readonly prerenderMarkdown?: boolean;
+  /** HTML-to-Markdown conversion and frontmatter options. */
+  readonly markdown?: boolean | PrerenderMarkdownOptions;
+}
+
+export interface NormalizedContentNegotiationConfig {
+  readonly enabled: boolean;
+  readonly formats: readonly ('html' | 'md')[];
+  readonly markdownEnabled: boolean;
+  readonly dotMdExtension: boolean;
+  readonly acceptHeader: boolean;
+  readonly alternateLink: boolean;
+  readonly prerenderMarkdown: boolean;
+  readonly markdown: {
+    readonly frontmatter: boolean;
+    readonly mainSelector: string;
+    readonly stripTags: readonly string[];
+    readonly baseUrl?: string;
+    readonly transform?: (ctx: MarkdownTransformContext) => string | Promise<string>;
+  };
+}
+
+export interface StreamRouteConfig {
+  readonly enabled?: boolean;
+  readonly timeoutMs?: number;
+  readonly timeoutBehavior?: StreamTimeoutBehavior;
+  readonly hydration?: 'full' | 'selective';
+}
+
 export interface ServerRouteModule {
   readonly load?: ServerLoadFn;
+  /** @deprecated Use `load` instead for Sea 1.0 compatibility; `loader` will be removed in 2.0.0. */
   readonly loader?: ServerLoadFn;
   readonly actions?: Record<string, ServerActionFn>;
   readonly GET?: RequestHandlerFn;
@@ -132,12 +259,20 @@ export interface ServerRouteModule {
   readonly prerender?: PrerenderOption;
   readonly isr?: IsrOption;
   readonly revalidate?: number | false;
+  readonly cache?: CacheControlOption;
+  /** @deprecated Use `cache` instead for Sea 1.0 compatibility; `cacheControl` will be removed in 2.0.0. */
+  readonly cacheControl?: CacheControlOption;
   readonly ssr?: boolean;
   readonly csr?: boolean;
+  readonly stream?: boolean | StreamRouteConfig;
+  readonly hydration?: 'full' | 'selective';
   readonly trailingSlash?: 'never' | 'always' | 'ignore';
   readonly entries?: () =>
-    | Array<Record<string, string>>
-    | Promise<Array<Record<string, string>>>;
+    | readonly PrerenderEntrySeed[]
+    | Promise<readonly PrerenderEntrySeed[]>;
+  readonly markdown?:
+    | string
+    | ((ctx: MarkdownRenderContext) => string | Promise<string>);
 }
 
 export interface ServerManifestLayoutServerEntry {
@@ -181,18 +316,33 @@ export interface SeaKitHandlerOptions {
   readonly csrfCheckOrigin?: boolean;
   readonly hooks?: ServerHooks;
   readonly nonce?: string;
+  /** Enable progressive HTML streaming (defaults to `true`). Set `false` or export `stream = false` per-route to buffer HTML. */
+  readonly streaming?: boolean;
   readonly streamTimeoutMs?: number;
+  readonly streamTimeoutBehavior?: StreamTimeoutBehavior;
+  /** Hydration mode: `'full'` (default) or `'selective'` (islands-first partial hydration on large pages). */
+  readonly hydration?: 'full' | 'selective';
+  /** Optional map from island name to module script URL for `<link rel="modulepreload">` hints. */
+  readonly islandScripts?: Readonly<Record<string, string>>;
   readonly onShellReady?: () => void;
   readonly onAllReady?: () => void;
   readonly onTimeout?: () => void;
   /** Server-side Incremental Static Regeneration (`stale-while-revalidate`) and `depends()` / `invalidate()` cache options. */
   readonly isr?: SeaKitIsrOptions | IsrStore | false;
+  /** Default HTTP per-route cache policy (`Cache-Control` + automatic `ETag` / `304`) applied to GET/HEAD routes unless overridden per route. */
+  readonly defaultCache?: CacheControlOption;
+  /** Enable weak `ETag` & `304 Not Modified` conditional responses on buffered/ISR GET/HEAD routes globally. Defaults to `true` for cached/ISR routes. */
+  readonly etag?: boolean;
+  /** Built-in Content Negotiation & dual HTML + Markdown (`.md`) output configuration. */
+  readonly contentNegotiation?: ContentNegotiationConfig | boolean;
 }
 
 export interface PrerenderedPage {
   readonly routePath: string;
+  readonly routeId?: string;
   readonly htmlFile: string;
   readonly dataFile?: string;
+  readonly markdownFile?: string;
   readonly status: number;
 }
 
@@ -203,10 +353,22 @@ export interface PrerenderErrorInfo {
   readonly message: string;
 }
 
+export type TrailingSlashMode = 'always' | 'never' | 'ignore';
+
 export interface PrerenderConfig {
   readonly enabled?: boolean;
-  readonly entries?: readonly string[];
+  readonly entries?: PrerenderEntriesOption;
   readonly crawl?: boolean;
+  /** Prerender all static routes by default even without explicit `export const prerender = true` (equivalent to `entries: ['*']`). */
+  readonly default?: boolean;
+  /** Output file layout for prerendered pages: `'always'` / `'ignore'` writes `<route>/index.html`; `'never'` writes `<route>.html`. */
+  readonly trailingSlash?: TrailingSlashMode;
+  /** Automatically emit `404.html` when `manifest.notFound` (`404.sea`) is present. Defaults to `true`. */
+  readonly emitNotFound?: boolean;
+  /** Output formats to emit during prerendering (e.g. `['html', 'md']`). Defaults to `['html']`. */
+  readonly formats?: readonly PrerenderFormat[];
+  /** Shorthand to enable dual HTML + Markdown `.md` output during prerendering. */
+  readonly markdown?: boolean | PrerenderMarkdownOptions;
   readonly handleHttpError?:
     | 'fail'
     | 'warn'
@@ -227,6 +389,7 @@ export interface SeaKitConfig {
   readonly base?: string;
   readonly env?: SeaEnvConfig;
   readonly prerender?: PrerenderConfig;
+  readonly contentNegotiation?: ContentNegotiationConfig | boolean;
   readonly csrf?: {
     readonly checkOrigin?: boolean;
   };
@@ -242,9 +405,18 @@ export interface ResolvedSeaConfig {
   readonly pagesDir: string;
   readonly base: string;
   readonly env: Required<SeaEnvConfig>;
-  readonly prerender: Required<Omit<PrerenderConfig, 'handleHttpError'>> & {
+  readonly prerender: {
+    readonly enabled: boolean;
+    readonly entries: PrerenderEntriesOption;
+    readonly crawl: boolean;
+    readonly default?: boolean;
+    readonly trailingSlash?: TrailingSlashMode;
+    readonly emitNotFound?: boolean;
+    readonly formats?: readonly PrerenderFormat[];
+    readonly markdown?: boolean | PrerenderMarkdownOptions;
     readonly handleHttpError: NonNullable<PrerenderConfig['handleHttpError']>;
   };
+  readonly contentNegotiation?: NormalizedContentNegotiationConfig;
   readonly csrf: {
     readonly checkOrigin: boolean;
   };
@@ -273,7 +445,15 @@ export interface SeaBuilder {
   writePrerendered(destDir: string): string[];
   writeFile(destFile: string, content: string): string;
   getBuildDirectory(name: string): string;
-  compress?(dir: string): Promise<void>;
+  compress?(
+    dir: string,
+    opts?: {
+      readonly gzip?: boolean;
+      readonly brotli?: boolean;
+      readonly minBytes?: number;
+      readonly extensions?: readonly string[];
+    }
+  ): Promise<void>;
 }
 
 export interface SeaAdapter {

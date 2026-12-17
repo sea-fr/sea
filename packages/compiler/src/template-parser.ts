@@ -3,7 +3,9 @@ import {
   isVoidElement,
   type CompilerDiagnostic,
 } from '@sea/shared';
+import { detectHtml5ParserInvariants } from './html-invariants';
 import { LineMap } from './sfc';
+import { extractPatternIdentifiers } from './script-analyzer';
 import type {
   AnimateDirectiveNode,
   AttributeNode,
@@ -28,6 +30,7 @@ const VALID_CLIENT_STRATEGIES = new Set<ClientHydrationStrategy>([
   'idle',
   'visible',
   'media',
+  'interaction',
   'only',
 ]);
 
@@ -128,35 +131,160 @@ function makeExpr(
  * Scans from `openBracePos` (which must be `{`) to its matching `}`.
  * Returns the index of the closing `}` or -1 if unbalanced.
  */
+const TMPL_REGEX_PREV_KEYWORDS = new Set([
+  'return',
+  'throw',
+  'case',
+  'delete',
+  'void',
+  'typeof',
+  'in',
+  'instanceof',
+  'new',
+  'await',
+  'yield',
+  'else',
+]);
+
 function scanBalancedBraces(src: string, openBracePos: number): number {
+  const closeBlockMatch = /^\{\s*\/(?:if|each|await)\s*\}/.exec(src.slice(openBracePos));
+  if (closeBlockMatch) {
+    return openBracePos + closeBlockMatch[0].length - 1;
+  }
+
   let depth = 0;
   let i = openBracePos;
+  let canStartRegex = true;
+  let prevWasDot = false;
+
   while (i < src.length) {
     const ch = src[i]!;
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
     if (ch === '"' || ch === "'") {
       i = scanQuote(src, i, ch);
+      canStartRegex = false;
+      prevWasDot = false;
       continue;
     }
     if (ch === '`') {
       i = scanTemplateLiteral(src, i);
+      canStartRegex = false;
+      prevWasDot = false;
       continue;
     }
-    if (ch === '/' && src[i + 1] === '/') {
-      const nl = src.indexOf('\n', i + 2);
-      i = nl === -1 ? src.length : nl + 1;
-      continue;
-    }
-    if (ch === '/' && src[i + 1] === '*') {
-      const end = src.indexOf('*/', i + 2);
-      i = end === -1 ? src.length : end + 2;
+    if (ch === '/') {
+      const next = src[i + 1];
+      if (next === '/') {
+        const nl = src.indexOf('\n', i + 2);
+        i = nl === -1 ? src.length : nl + 1;
+        continue;
+      }
+      if (next === '*') {
+        const end = src.indexOf('*/', i + 2);
+        i = end === -1 ? src.length : end + 2;
+        continue;
+      }
+      if (next !== '=' && canStartRegex) {
+        let j = i + 1;
+        let inCharClass = false;
+        let closed = false;
+        while (j < src.length) {
+          const rc = src[j]!;
+          if (rc === '\\') {
+            if (src[j + 1] === '\n' || src[j + 1] === '\r') break;
+            j += 2;
+            continue;
+          }
+          if (rc === '\n' || rc === '\r') break;
+          if (rc === '[') {
+            inCharClass = true;
+            j++;
+            continue;
+          }
+          if (rc === ']') {
+            inCharClass = false;
+            j++;
+            continue;
+          }
+          if (rc === '/' && !inCharClass) {
+            j++;
+            while (j < src.length && /[a-zA-Z0-9_$]/.test(src[j]!)) j++;
+            closed = true;
+            break;
+          }
+          j++;
+        }
+        if (closed) {
+          i = j;
+          canStartRegex = false;
+          prevWasDot = false;
+          continue;
+        }
+      }
+      i += next === '=' ? 2 : 1;
+      canStartRegex = true;
+      prevWasDot = false;
       continue;
     }
     if (ch === '{') {
       depth++;
-    } else if (ch === '}') {
+      canStartRegex = true;
+      prevWasDot = false;
+      i++;
+      continue;
+    }
+    if (ch === '}') {
       depth--;
       if (depth === 0) return i;
+      canStartRegex = true;
+      prevWasDot = false;
+      i++;
+      continue;
     }
+    if (ch === '(' || ch === '[') {
+      canStartRegex = true;
+      prevWasDot = false;
+      i++;
+      continue;
+    }
+    if (ch === ')' || ch === ']') {
+      canStartRegex = false;
+      prevWasDot = false;
+      i++;
+      continue;
+    }
+    if (ch === '.' && !src.startsWith('...', i) && !/[0-9]/.test(src[i + 1] ?? '')) {
+      canStartRegex = false;
+      prevWasDot = true;
+      i++;
+      continue;
+    }
+    if ((ch >= '0' && ch <= '9') || (ch === '.' && /[0-9]/.test(src[i + 1] ?? ''))) {
+      if (ch === '.') i++;
+      while (i < src.length && /[0-9a-zA-Z_.]/.test(src[i]!)) i++;
+      canStartRegex = false;
+      prevWasDot = false;
+      continue;
+    }
+    if (/[a-zA-Z_$]/.test(ch)) {
+      const start = i;
+      i++;
+      while (i < src.length && /[a-zA-Z0-9_$]/.test(src[i]!)) i++;
+      const word = src.slice(start, i);
+      canStartRegex = !prevWasDot && TMPL_REGEX_PREV_KEYWORDS.has(word);
+      prevWasDot = false;
+      continue;
+    }
+    if (ch === '!' && src[i + 1] !== '=') {
+      prevWasDot = false;
+      i++;
+      continue;
+    }
+    canStartRegex = true;
+    prevWasDot = false;
     i++;
   }
   return -1;
@@ -207,6 +335,38 @@ interface ParsedEachHeader {
   keyEndRel: number;
 }
 
+function findTopLevelAs(str: string): number {
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let braceDepth = 0;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i]!;
+    if (ch === '"' || ch === "'" || ch === '`') {
+      i = (ch === '`' ? scanTemplateLiteral(str, i) : scanQuote(str, i, ch)) - 1;
+      continue;
+    }
+    if (ch === '(') parenDepth++;
+    else if (ch === ')') parenDepth--;
+    else if (ch === '[') bracketDepth++;
+    else if (ch === ']') bracketDepth--;
+    else if (ch === '{') braceDepth++;
+    else if (ch === '}') braceDepth--;
+
+    if (
+      parenDepth === 0 &&
+      bracketDepth === 0 &&
+      braceDepth === 0 &&
+      /\s/.test(ch) &&
+      str.startsWith('as', i + 1) &&
+      str[i + 3] !== undefined &&
+      /\s/.test(str[i + 3]!)
+    ) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 function parseEachHeader(body: string): ParsedEachHeader | null {
   // Expected: <source> as <item>[, <index>] [(<key>)]
   let keyRaw: string | null = null;
@@ -232,7 +392,7 @@ function parseEachHeader(body: string): ParsedEachHeader | null {
       const candidateKey = head.slice(openIdx + 1, -1).trim();
       const beforeParen = head.slice(0, openIdx).trimEnd();
       // Ensure the trailing `(key)` follows `as <item>` rather than being part of `items()`!
-      if (/\bas\s+[\w$,\s{}[\]]+$/.test(beforeParen)) {
+      if (findTopLevelAs(beforeParen) !== -1) {
         keyRaw = candidateKey;
         keyStartRel = openIdx + 1;
         keyEndRel = head.length - 1;
@@ -242,14 +402,24 @@ function parseEachHeader(body: string): ParsedEachHeader | null {
   }
 
   // Find ` as ` outside brackets/quotes from left to right
-  let asIdx = -1;
-  let braceDepth = 0;
+  const asIdx = findTopLevelAs(head);
+  if (asIdx === -1) return null;
+
+  const sourceRaw = head.slice(0, asIdx).trim();
+  if (!sourceRaw) return null;
+
+  const bindingPart = head.slice(asIdx + 3).trim();
+  if (!bindingPart) return null;
+
+  // Find top-level comma separating item pattern and index
+  let commaIdx = -1;
   let parenDepth = 0;
   let bracketDepth = 0;
-  for (let i = 0; i < head.length; i++) {
-    const ch = head[i]!;
+  let braceDepth = 0;
+  for (let i = 0; i < bindingPart.length; i++) {
+    const ch = bindingPart[i]!;
     if (ch === '"' || ch === "'" || ch === '`') {
-      i = (ch === '`' ? scanTemplateLiteral(head, i) : scanQuote(head, i, ch)) - 1;
+      i = (ch === '`' ? scanTemplateLiteral(bindingPart, i) : scanQuote(bindingPart, i, ch)) - 1;
       continue;
     }
     if (ch === '(') parenDepth++;
@@ -259,41 +429,25 @@ function parseEachHeader(body: string): ParsedEachHeader | null {
     else if (ch === '{') braceDepth++;
     else if (ch === '}') braceDepth--;
 
-    if (
-      parenDepth === 0 &&
-      bracketDepth === 0 &&
-      braceDepth === 0 &&
-      /\s/.test(ch) &&
-      head.startsWith('as', i + 1) &&
-      head[i + 3] !== undefined &&
-      /\s/.test(head[i + 3]!)
-    ) {
-      asIdx = i;
+    if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0 && ch === ',') {
+      commaIdx = i;
       break;
     }
   }
 
-  if (asIdx === -1) return null;
-
-  const sourceRaw = head.slice(0, asIdx).trim();
-  if (!sourceRaw) return null;
-
-  const bindingPart = head.slice(asIdx + 3).trim();
-  if (!bindingPart) return null;
-
-  const commaIdx = bindingPart.indexOf(',');
   let item = bindingPart;
   let index: string | null = null;
 
   if (commaIdx !== -1) {
     item = bindingPart.slice(0, commaIdx).trim();
     index = bindingPart.slice(commaIdx + 1).trim();
-    if (!item || !index || !/^[a-zA-Z_$][\w$]*$/.test(index)) {
+    if (!item || !index || !isValidJsIdentifier(index)) {
       return null;
     }
   }
 
-  if (!/^[a-zA-Z_$][\w$]*$/.test(item)) {
+  const boundVars = extractPatternIdentifiers(item);
+  if (boundVars.length === 0) {
     return null;
   }
 
@@ -819,7 +973,7 @@ export function parseTemplate(
               message: `Unknown client hydration strategy "${rawName}".`,
               file: filename,
               span,
-              hint: 'Supported strategies: client:load, client:idle, client:visible, client:media, client:only.',
+              hint: 'Supported strategies: client:load, client:idle, client:visible, client:media, client:interaction, client:only.',
             });
             continue;
           }
@@ -1172,7 +1326,7 @@ export function parseTemplate(
             message: `Unknown client hydration strategy "${rawName}".`,
             file: filename,
             span: propSpan,
-            hint: 'Supported strategies: client:load, client:idle, client:visible, client:media, client:only.',
+            hint: 'Supported strategies: client:load, client:idle, client:visible, client:media, client:interaction, client:only.',
           });
           continue;
         }
@@ -1446,11 +1600,17 @@ export function parseTemplate(
       }
       const value = content.slice(textStart, pos);
       if (value.length > 0) {
-        nodes.push({
-          kind: 'text',
-          value,
-          span: lineMap.spanAt(abs(textStart), abs(pos)),
-        });
+        const prev = nodes[nodes.length - 1];
+        if (prev && prev.kind === 'text') {
+          prev.value += value;
+          prev.span = lineMap.spanAt(prev.span.start.offset, abs(pos));
+        } else {
+          nodes.push({
+            kind: 'text',
+            value,
+            span: lineMap.spanAt(abs(textStart), abs(pos)),
+          });
+        }
       }
     }
 
@@ -1589,6 +1749,7 @@ export function parseTemplate(
       props,
       children,
       ...(catchBranch ? { catchBranch } : {}),
+      ...(selfClosing ? { selfClosing: true } : {}),
       isStaticSubtree: false,
       span: lineMap.spanAt(abs(startRel), abs(pos)),
     };
@@ -1930,10 +2091,12 @@ export function parseTemplate(
   }
 
   const children = parseChildren(undefined, false);
-  return {
+  const ast: TemplateAst = {
     children,
     span: lineMap.spanAt(baseOffset, baseOffset + content.length),
   };
+  detectHtml5ParserInvariants(ast, filename, diagnostics);
+  return ast;
 }
 
 function escapeTemplateText(text: string): string {

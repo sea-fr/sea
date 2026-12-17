@@ -1,0 +1,32 @@
+<script lang="ts">
+  import { Link } from '@sea-fr/router';
+  import { APP_LOCALES } from '../lib/i18n';
+</script>
+
+<template>
+  <div class="min-h-screen bg-slate-950 text-slate-100">
+    <header
+      class="border-b border-slate-800 px-6 py-4 flex flex-wrap items-center justify-between gap-4 max-w-5xl mx-auto"
+    >
+      <Link to="/" class="font-bold text-cyan-400">Sea Docs</Link>
+      <nav class="flex items-center gap-4 text-sm text-slate-300">
+        <Link to="/">Overview</Link>
+        <Link to="/guides/routing">Routing Guide</Link>
+        <Link to="/contact">Contact</Link>
+        <div class="flex items-center gap-1 pl-2 border-l border-slate-800">
+          {#each APP_LOCALES as loc}
+            <a
+              href="?lang={loc}"
+              class="rounded px-2 py-0.5 text-xs uppercase border border-slate-700 hover:border-cyan-500 text-slate-300"
+            >
+              {loc}
+            </a>
+          {/each}
+        </div>
+      </nav>
+    </header>
+    <main class="max-w-5xl mx-auto px-6 py-8">
+      <slot />
+    </main>
+  </div>
+</template>

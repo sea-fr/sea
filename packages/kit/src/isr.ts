@@ -5,6 +5,7 @@ import type {
   ServerInvalidateTarget,
 } from '@sea/server/kit';
 import type {
+  CacheControlOption,
   IsrCacheEntry,
   IsrCacheStatus,
   IsrLookupResult,
@@ -12,6 +13,7 @@ import type {
   IsrRouteConfig,
   IsrStore,
   IsrStoreStats,
+  RouteCacheConfig,
   SeaKitIsrOptions,
   ServerRouteModule,
 } from './types';
@@ -19,9 +21,18 @@ import type {
 export interface NormalizedIsrConfig {
   readonly expiration: number | false;
   readonly staleWhileRevalidate: number;
+  readonly staleIfError?: number;
   readonly tags: readonly string[];
   readonly allowQuery: boolean | readonly string[];
+  readonly varyHeaders: readonly string[];
   readonly bypassToken?: string;
+}
+
+export interface NormalizedRouteCacheConfig {
+  readonly scope: 'public' | 'private' | 'no-store';
+  readonly headerValue: string;
+  readonly vary: readonly string[];
+  readonly etag: boolean;
 }
 
 export interface CloudflareKvListResult {
@@ -160,6 +171,7 @@ export function normalizeRouteIsrConfig(
       staleWhileRevalidate: defaultSwr,
       tags: [],
       allowQuery: false,
+      varyHeaders: [],
       bypassToken: defaults?.bypassToken,
     };
   }
@@ -170,6 +182,7 @@ export function normalizeRouteIsrConfig(
       staleWhileRevalidate: defaultSwr,
       tags: [],
       allowQuery: false,
+      varyHeaders: [],
       bypassToken: defaults?.bypassToken,
     };
   }
@@ -196,8 +209,16 @@ export function normalizeRouteIsrConfig(
         obj.staleWhileRevalidate !== undefined
           ? Math.max(0, obj.staleWhileRevalidate)
           : defaultSwr,
+      ...(obj.staleIfError !== undefined
+        ? { staleIfError: Math.max(0, obj.staleIfError) }
+        : {}),
       tags: Array.isArray(obj.tags) ? obj.tags.filter((t) => typeof t === 'string' && t.length > 0) : [],
       allowQuery: obj.allowQuery ?? false,
+      varyHeaders: Array.isArray(obj.varyHeaders)
+        ? obj.varyHeaders
+            .map((h) => h.trim().toLowerCase())
+            .filter(Boolean)
+        : [],
       bypassToken: obj.bypassToken ?? defaults?.bypassToken,
     };
   }
@@ -208,15 +229,62 @@ export function normalizeRouteIsrConfig(
     staleWhileRevalidate: defaultSwr,
     tags: [],
     allowQuery: false,
+    varyHeaders: [],
     bypassToken: defaults?.bypassToken,
   };
+}
+
+export function resolveInheritedRouteIsrConfig(
+  layoutModules: ReadonlyArray<Pick<ServerRouteModule, 'isr' | 'revalidate'>>,
+  pageMod?: Pick<ServerRouteModule, 'isr' | 'revalidate'>,
+  meta?: Readonly<Record<string, unknown>>,
+  defaults?: {
+    readonly defaultExpiration?: number | false;
+    readonly defaultStaleWhileRevalidate?: number;
+    readonly bypassToken?: string;
+  }
+): NormalizedIsrConfig | null {
+  let effective: IsrOption | undefined = undefined;
+  let effectiveReval: number | false | undefined = undefined;
+
+  for (const lm of layoutModules) {
+    if (lm.isr !== undefined) {
+      effective = lm.isr;
+      effectiveReval = undefined;
+    }
+    if (lm.revalidate !== undefined) {
+      effectiveReval = lm.revalidate;
+    }
+  }
+
+  if (pageMod?.isr !== undefined) {
+    effective = pageMod.isr;
+    effectiveReval = undefined;
+  }
+  if (pageMod?.revalidate !== undefined) {
+    effectiveReval = pageMod.revalidate;
+  }
+
+  if (effective === undefined && meta?.isr !== undefined) {
+    effective = meta.isr as IsrOption;
+  }
+  if (effectiveReval === undefined && meta?.revalidate !== undefined) {
+    effectiveReval = meta.revalidate as number | false;
+  }
+
+  return normalizeRouteIsrConfig(
+    { isr: effective, revalidate: effectiveReval },
+    undefined,
+    defaults
+  );
 }
 
 export function buildIsrCacheKey(
   pathname: string,
   searchParams: URLSearchParams,
-  variant: 'html' | 'data' | 'endpoint',
-  allowQuery: boolean | readonly string[] = false
+  variant: 'html' | 'md' | 'data' | 'endpoint',
+  allowQuery: boolean | readonly string[] = false,
+  varyHeaderValues?: ReadonlyArray<readonly [string, string]>
 ): string {
   const cleanPath = pathname === '/' ? '/' : pathname.replace(/\/+$/, '') || '/';
   let queryPart = '';
@@ -236,16 +304,257 @@ export function buildIsrCacheKey(
     }
   }
 
-  return `${variant}:${cleanPath}${queryPart}`;
+  let headerPart = '';
+  if (varyHeaderValues && varyHeaderValues.length > 0) {
+    const sortedHeaders = [...varyHeaderValues]
+      .filter(([k]) => Boolean(k))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k.toLowerCase()}=${encodeURIComponent(v)}`);
+    if (sortedHeaders.length > 0) {
+      headerPart = `|h:${sortedHeaders.join('&')}`;
+    }
+  }
+
+  return `${variant}:${cleanPath}${queryPart}${headerPart}`;
 }
 
 export function buildIsrCacheControlHeader(
   expiration: number | false,
-  staleWhileRevalidate: number
+  staleWhileRevalidate: number,
+  staleIfError?: number
 ): string {
   const sMaxAge = expiration === false ? 31536000 : Math.max(0, Math.trunc(expiration));
   const swr = Math.max(0, Math.trunc(staleWhileRevalidate));
-  return `public, max-age=0, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`;
+  const parts = [`public`, `max-age=0`, `s-maxage=${sMaxAge}`, `stale-while-revalidate=${swr}`];
+  if (staleIfError !== undefined) {
+    parts.push(`stale-if-error=${Math.max(0, Math.trunc(staleIfError))}`);
+  }
+  return parts.join(', ');
+}
+
+export function buildCacheControlHeader(config: RouteCacheConfig): string {
+  const scope = config.scope ?? 'public';
+  if (scope === 'no-store') {
+    return 'no-store';
+  }
+
+  const directives: string[] = [scope];
+  if (config.maxAge !== undefined) {
+    directives.push(`max-age=${Math.max(0, Math.trunc(config.maxAge))}`);
+  } else if (config.sMaxAge !== undefined && scope === 'public') {
+    directives.push('max-age=0');
+  }
+
+  if (config.sMaxAge !== undefined && scope === 'public') {
+    directives.push(`s-maxage=${Math.max(0, Math.trunc(config.sMaxAge))}`);
+  }
+  if (config.staleWhileRevalidate !== undefined) {
+    directives.push(`stale-while-revalidate=${Math.max(0, Math.trunc(config.staleWhileRevalidate))}`);
+  }
+  if (config.staleIfError !== undefined) {
+    directives.push(`stale-if-error=${Math.max(0, Math.trunc(config.staleIfError))}`);
+  }
+  if (config.mustRevalidate) {
+    directives.push('must-revalidate');
+  }
+  if (config.immutable) {
+    directives.push('immutable');
+  }
+  return directives.join(', ');
+}
+
+export function normalizeRouteCacheConfig(
+  opt?: CacheControlOption
+): NormalizedRouteCacheConfig | null {
+  if (opt === undefined || opt === false) return null;
+
+  if (opt === true) {
+    return {
+      scope: 'public',
+      headerValue: buildCacheControlHeader({
+        scope: 'public',
+        maxAge: 0,
+        sMaxAge: 60,
+        staleWhileRevalidate: 86400,
+      }),
+      vary: [],
+      etag: true,
+    };
+  }
+
+  if (typeof opt === 'number') {
+    const sec = Math.max(0, Math.trunc(opt));
+    return {
+      scope: sec === 0 ? 'no-store' : 'public',
+      headerValue:
+        sec === 0
+          ? 'no-store'
+          : buildCacheControlHeader({ scope: 'public', maxAge: sec, sMaxAge: sec }),
+      vary: [],
+      etag: sec > 0,
+    };
+  }
+
+  if (typeof opt === 'string') {
+    const trimmed = opt.trim();
+    if (!trimmed) return null;
+    const lower = trimmed.toLowerCase();
+    const scope: 'public' | 'private' | 'no-store' = lower.includes('no-store')
+      ? 'no-store'
+      : lower.includes('private')
+        ? 'private'
+        : 'public';
+    return {
+      scope,
+      headerValue: trimmed,
+      vary: [],
+      etag: scope !== 'no-store',
+    };
+  }
+
+  if (typeof opt === 'object') {
+    const scope = opt.scope ?? 'public';
+    const varyList = Array.isArray(opt.vary)
+      ? opt.vary.map((v) => v.trim()).filter(Boolean)
+      : typeof opt.vary === 'string' && opt.vary.trim()
+        ? [opt.vary.trim()]
+        : [];
+    return {
+      scope,
+      headerValue: buildCacheControlHeader(opt),
+      vary: varyList,
+      etag: opt.etag !== undefined ? opt.etag : scope !== 'no-store',
+    };
+  }
+
+  return null;
+}
+
+export function resolveInheritedRouteCacheConfig(
+  layoutModules: ReadonlyArray<Pick<ServerRouteModule, 'cache' | 'cacheControl'>>,
+  pageMod?: Pick<ServerRouteModule, 'cache' | 'cacheControl'>,
+  meta?: Readonly<Record<string, unknown>>,
+  defaultCache?: CacheControlOption
+): NormalizedRouteCacheConfig | null {
+  let effective: CacheControlOption | undefined = defaultCache;
+
+  for (const lm of layoutModules) {
+    const candidate = lm.cache ?? lm.cacheControl;
+    if (candidate !== undefined) {
+      effective = candidate;
+    }
+  }
+
+  const pageCandidate = pageMod?.cache ?? pageMod?.cacheControl;
+  if (pageCandidate !== undefined) {
+    effective = pageCandidate;
+  } else if (meta) {
+    const metaCandidate = (meta.cache ?? meta.cacheControl) as CacheControlOption | undefined;
+    if (metaCandidate !== undefined && pageCandidate === undefined && effective === defaultCache) {
+      effective = metaCandidate;
+    }
+  }
+
+  return normalizeRouteCacheConfig(effective);
+}
+
+/**
+ * Computes a deterministic synchronous weak `ETag` (`W/"<lenHex>-<hashHex>"`) portable across Node & Edge isolates.
+ */
+export function computeWeakEtag(body: string | Uint8Array): string {
+  const bytes =
+    typeof body === 'string' ? new TextEncoder().encode(body) : body;
+  // Dual 32-bit FNV-1a hashes with different seeds for collision resistance
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b1;
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i]!;
+    h1 ^= b;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= (b + i) & 0xff;
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  const h1Hex = h1.toString(16).padStart(8, '0');
+  const h2Hex = h2.toString(16).padStart(8, '0');
+  return `W/"${bytes.byteLength.toString(16)}-${h1Hex}${h2Hex}"`;
+}
+
+/**
+ * Checks whether an incoming `If-None-Match` header matches the computed `ETag` per RFC 9110.
+ */
+export function matchesIfNoneMatch(
+  ifNoneMatchHeader: string | null | undefined,
+  etag: string
+): boolean {
+  if (!ifNoneMatchHeader || !etag) return false;
+  const trimmed = ifNoneMatchHeader.trim();
+  if (trimmed === '*') return true;
+
+  const stripWeak = (tag: string): string => {
+    const t = tag.trim();
+    return t.startsWith('W/') || t.startsWith('w/') ? t.slice(2).trim() : t;
+  };
+
+  const targetCore = stripWeak(etag);
+  const candidates = trimmed.split(',');
+  for (const cand of candidates) {
+    const c = cand.trim();
+    if (!c) continue;
+    if (c === '*' || stripWeak(c) === targetCore) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function mergeVaryHeaders(
+  headers: Headers,
+  varyNames: readonly string[]
+): void {
+  if (varyNames.length === 0) return;
+  const existing = headers.get('vary');
+  const tokens = existing
+    ? existing
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+  const seenLower = new Set(tokens.map((t) => t.toLowerCase()));
+  for (const name of varyNames) {
+    const clean = name.trim();
+    if (clean && !seenLower.has(clean.toLowerCase())) {
+      seenLower.add(clean.toLowerCase());
+      tokens.push(clean);
+    }
+  }
+  if (tokens.length > 0) {
+    headers.set('vary', tokens.join(', '));
+  }
+}
+
+/**
+ * Imperatively applies normalized `Cache-Control` and `Vary` headers inside loaders or API endpoints.
+ */
+export function setCacheControlHeaders(
+  target: RequestEvent | Headers | { setHeaders(h: Record<string, string>): void },
+  config: CacheControlOption
+): void {
+  const normalized = normalizeRouteCacheConfig(config);
+  if (!normalized) return;
+
+  if (target instanceof Headers) {
+    target.set('cache-control', normalized.headerValue);
+    mergeVaryHeaders(target, normalized.vary);
+    return;
+  }
+
+  const hdrs: Record<string, string> = {
+    'cache-control': normalized.headerValue,
+  };
+  if (normalized.vary.length > 0) {
+    hdrs.vary = normalized.vary.join(', ');
+  }
+  target.setHeaders(hdrs);
 }
 
 function getAllCandidateMatchersForEntry(entry: Pick<IsrCacheEntry, 'key' | 'tags'>): string[] {

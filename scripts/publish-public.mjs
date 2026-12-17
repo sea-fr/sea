@@ -86,11 +86,9 @@ export function parsePublicPublishArgs(argv) {
       const next = argv[i + 1];
       if (next && !next.startsWith('-')) {
         prerelease = argv[++i];
-      } else {
-        prerelease = `staging.${formatUtcTimestamp()}`;
       }
     } else if (arg.startsWith('--prerelease=')) {
-      prerelease = arg.slice('--prerelease='.length) || `staging.${formatUtcTimestamp()}`;
+      prerelease = arg.slice('--prerelease='.length);
     }
   }
 
@@ -327,7 +325,7 @@ function printUsage() {
 Publish all 17 @sea-fr/* packages (plus create-sea on npm) directly from https://github.com/sea-fr/sea.
 
 Options:
-  --staging               Publish with dist-tag "staging" & prerelease flag (default)
+  --staging               Publish with dist-tag "staging" using the workspace release version (default)
   --prod                  Publish production release with dist-tag "latest"
   --npm-only              Publish only to npm (https://registry.npmjs.org)
   --github-only           Publish only to GitHub Packages & GitHub Release
@@ -338,7 +336,7 @@ Options:
   --scope <scope>         Override npm scope (default: @sea-fr)
   --tag <dist-tag>        Override npm & GitHub Packages dist-tag
   --git-tag <vX.Y.Z>      Explicit GitHub Release tag name
-  --prerelease [suffix]   Append prerelease version suffix (e.g. staging.<utc>)
+  --prerelease <suffix>   Optional explicit prerelease suffix (e.g. rc.1)
   --from-changeset        Apply pending .changeset/*.md bumps before build/publish
   --skip-build            Reuse existing packages/*/dist outputs
   --provenance            Attach npm SLSA provenance (when running on GitHub Actions)

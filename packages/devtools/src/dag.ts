@@ -58,25 +58,30 @@ export function computeDagLayout(
   // rank 1..N: computeds based on dependency max rank + 1
   // rank max: effects
   const ranks = new Map<number, number>();
+  const visitState = new Map<number, 1 | 2>();
 
-  const computeRank = (id: number, visited = new Set<number>()): number => {
+  const computeRank = (id: number): number => {
     if (ranks.has(id)) return ranks.get(id)!;
-    if (visited.has(id)) return 0; // prevent cycle crash
-    visited.add(id);
+    const state = visitState.get(id);
+    if (state === 1) return 0; // prevent cycle crash
+    if (state === 2) return ranks.get(id) ?? 0;
+    visitState.set(id, 1);
 
     const node = nodeMap.get(id);
     if (!node || node.dependencies.length === 0) {
+      visitState.set(id, 2);
       ranks.set(id, 0);
       return 0;
     }
 
     let maxDepRank = 0;
     for (const depId of node.dependencies) {
-      const r = computeRank(depId, new Set(visited));
+      const r = computeRank(depId);
       if (r > maxDepRank) maxDepRank = r;
     }
 
     const r = node.kind === 'effect' ? Math.max(maxDepRank + 1, 2) : maxDepRank + 1;
+    visitState.set(id, 2);
     ranks.set(id, r);
     return r;
   };

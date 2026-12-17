@@ -1,5 +1,6 @@
 import { effect, onCleanup, untrack } from '@sea/reactivity';
 import { isBooleanAttribute, isSafeUrl } from '@sea/shared';
+import { assertElementTarget, type SeaDevMeta } from './dev';
 
 export interface EventModifiers {
   preventDefault?: boolean;
@@ -76,7 +77,13 @@ function formatStyleValue(value: unknown): string {
   return String(value);
 }
 
-export function setAttr(el: Element, name: string, value: unknown): void {
+export function setAttr(
+  el: Element,
+  name: string,
+  value: unknown,
+  devMeta?: SeaDevMeta
+): void {
+  assertElementTarget(el, 'setAttr', name, devMeta);
   if (
     el.tagName &&
     el.tagName.includes('-') &&
@@ -228,7 +235,12 @@ export function setStyle(
 const prevSpreads = new WeakMap<Element, Record<string, unknown>>();
 const spreadCleanups = new WeakMap<Element, Map<string, () => void>>();
 
-export function setSpread(el: Element, nextObj: Record<string, unknown> | null | undefined): void {
+export function setSpread(
+  el: Element,
+  nextObj: Record<string, unknown> | null | undefined,
+  devMeta?: SeaDevMeta
+): void {
+  assertElementTarget(el, 'setSpread', 'spread', devMeta);
   const next = nextObj ?? {};
   const prev = prevSpreads.get(el) ?? {};
 
@@ -240,7 +252,7 @@ export function setSpread(el: Element, nextObj: Record<string, unknown> | null |
         cleanups?.get(key)?.();
         cleanups?.delete(key);
       } else {
-        setAttr(el, key, null);
+        setAttr(el, key, null, devMeta);
       }
     }
   }
@@ -265,7 +277,7 @@ export function setSpread(el: Element, nextObj: Record<string, unknown> | null |
     } else if (key === 'value' || key === 'checked' || key === 'selected') {
       setProp(el, key, val);
     } else {
-      setAttr(el, key, val);
+      setAttr(el, key, val, devMeta);
     }
   }
 
@@ -388,8 +400,10 @@ export function listen(
   el: EventTarget,
   event: string,
   handler: EventListener | null | undefined,
-  modifiers?: EventModifiers
+  modifiers?: EventModifiers,
+  devMeta?: SeaDevMeta
 ): void {
+  assertElementTarget(el, 'listen', devMeta?.attribute ?? `on:${event}`, devMeta);
   if (typeof handler !== 'function') return;
 
   const listener: EventListener = modifiers
@@ -493,8 +507,10 @@ export function attachRef<T>(
 export function bindValue(
   el: Element,
   get: () => unknown,
-  set: (value: unknown) => void
+  set: (value: unknown) => void,
+  devMeta?: SeaDevMeta
 ): void {
+  assertElementTarget(el, 'bindValue', devMeta?.attribute ?? 'bind:value', devMeta);
   const input = el as HTMLInputElement;
   const isSelect = el.tagName === 'SELECT';
   const isMultiSelect = isSelect && (el as HTMLSelectElement).multiple;
@@ -536,9 +552,9 @@ export function bindValue(
   };
 
   if (!isSelect) {
-    listen(el, 'input', handleUpdate);
+    listen(el, 'input', handleUpdate, undefined, devMeta);
   }
-  listen(el, 'change', handleUpdate);
+  listen(el, 'change', handleUpdate, undefined, devMeta);
 }
 
 export function bindChecked(

@@ -1,4 +1,5 @@
 import { effect } from '@sea/reactivity';
+import { recordDevTemplate } from './dev-context';
 import {
   claimHydratedText,
   createHydrateHandle,
@@ -10,11 +11,16 @@ import {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const LEADING_TAG_RE = /^<([a-zA-Z0-9:-]+)/;
 
-export function template(html: string, isSvg = false): () => DocumentFragment {
+export function template(
+  html: string,
+  isSvg = false,
+  devComponent?: string
+): () => DocumentFragment {
   let tmpl: HTMLTemplateElement | null = null;
   let svgTemplate: SVGSVGElement | null = null;
 
   return () => {
+    recordDevTemplate(html, devComponent);
     const hydrateScope = getHydrationScope();
     if (hydrateScope) {
       const first = hydrateScope.start.nextSibling;

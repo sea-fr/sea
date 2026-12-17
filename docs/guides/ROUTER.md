@@ -363,3 +363,54 @@ Use `<Form />` (or native HTML `<form method="POST" use:enhance>` via `@sea/rout
 </template>
 ```
 
+---
+
+## 10. Hash-Fragment Smooth Scrolling & Scroll Restoration
+
+`@sea/router` handles scroll position preservation and anchor scrolling out of the box:
+
+- **Hash-Fragment Smooth Scrolling:** Navigating to URLs with hash anchors (e.g. `<Link to="/docs/getting-started#verified-syntax-spec">`) scrolls smoothly to the target element (`behavior: 'smooth'`), automatically waiting for dynamic and asynchronous route components to mount.
+- **Per-Route Scroll Restoration:** Enabled by default (`scrollRestoration: 'auto'`). Remembers and restores window and container scroll coordinates when navigating backward and forward through browser history entries.
+
+---
+
+## 11. Internationalized & Localized Routing (`@sea/i18n`)
+
+Pair `@sea/router` with `@sea/i18n` to build multi-lingual applications with localized URL paths (`/id/...`, `/en/...`):
+
+```ts
+import { createRouter } from '@sea/router';
+import { createI18n, createLocalizedRoutes } from '@sea/i18n';
+
+export const i18n = createI18n({
+  locales: ['id', 'en'],
+  defaultLocale: 'id',
+  routingStrategy: 'prefix-always', // or 'prefix-except-default'
+  messages: {
+    id: { nav: { about: 'Tentang' } },
+    en: { nav: { about: 'About' } },
+  },
+  routeMap: {
+    about: { id: 'tentang', en: 'about' },
+  },
+});
+
+export const router = createRouter({
+  routes: createLocalizedRoutes(
+    [
+      { path: '/', component: HomePage },
+      { path: '/about', component: AboutPage },
+    ],
+    {
+      locales: i18n.locales,
+      strategy: i18n.routingStrategy,
+      routeMap: i18n.routeMap,
+    }
+  ),
+});
+
+// Sync router transitions with active locale:
+i18n.attachRouter(router);
+```
+
+

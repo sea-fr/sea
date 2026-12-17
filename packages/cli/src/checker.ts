@@ -3,6 +3,11 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { compile, generateTypecheckModule, type TypecheckModule } from '@sea/compiler';
+import {
+  discoverRoutes,
+  generatePerRouteTypes,
+  generateRouteTypes,
+} from '@sea/router/discovery';
 import { formatDiagnostic, type CompilerDiagnostic } from '@sea/shared';
 
 const IGNORED_DIRS = new Set(['node_modules', 'dist', '.git', '.sea']);
@@ -59,18 +64,21 @@ function buildTypecheckTsconfig(absRoot: string, outDir: string): Record<string,
   const hasRootTsconfig = fs.existsSync(path.join(absRoot, 'tsconfig.json'));
   const relToRoot = path.relative(outDir, absRoot).replace(/\\/g, '/') || '.';
   const relRootTsconfig = `${relToRoot}/tsconfig.json`;
+  const relSeaTypesDir = `${relToRoot}/.sea/types`;
 
   return hasRootTsconfig
     ? {
         extends: relRootTsconfig,
         compilerOptions: {
           allowArbitraryExtensions: true,
-          rootDirs: [relToRoot, '.'],
+          rootDirs: [relToRoot, relSeaTypesDir, '.'],
           noEmit: true,
         },
         include: [
           `${relToRoot}/src/**/*.ts`,
           `${relToRoot}/src/**/*.d.ts`,
+          `${relToRoot}/.sea/*.d.ts`,
+          `${relSeaTypesDir}/**/*.d.ts`,
           './**/*.sea.ts',
           './**/*.d.sea.ts',
         ],
@@ -83,10 +91,36 @@ function buildTypecheckTsconfig(absRoot: string, outDir: string): Record<string,
           strict: true,
           allowArbitraryExtensions: true,
           noEmit: true,
-          rootDirs: [relToRoot, '.'],
+          rootDirs: [relToRoot, relSeaTypesDir, '.'],
         },
-        include: ['./**/*.sea.ts', './**/*.d.sea.ts'],
+        include: [
+          `${relToRoot}/.sea/*.d.ts`,
+          `${relSeaTypesDir}/**/*.d.ts`,
+          './**/*.sea.ts',
+          './**/*.d.sea.ts',
+        ],
       };
+}
+
+function syncRouteTypesForCheck(absRoot: string): void {
+  const pagesDir = path.join(absRoot, 'src', 'pages');
+  if (!fs.existsSync(pagesDir)) return;
+  const paramsDir = path.join(absRoot, 'src', 'params');
+  const discovered = discoverRoutes({
+    root: absRoot,
+    pagesDir: 'src/pages',
+    paramsDir: fs.existsSync(paramsDir) ? 'src/params' : undefined,
+  });
+  const writeIfChanged = (targetPath: string, content: string): void => {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    if (fs.existsSync(targetPath) && fs.readFileSync(targetPath, 'utf8') === content) return;
+    fs.writeFileSync(targetPath, content, 'utf8');
+  };
+  writeIfChanged(path.join(absRoot, '.sea', 'routes.d.ts'), generateRouteTypes(discovered));
+  const perRoute = generatePerRouteTypes(discovered, { projectRoot: absRoot });
+  for (const [relOut, code] of Object.entries(perRoute)) {
+    writeIfChanged(path.join(absRoot, relOut), code);
+  }
 }
 
 export function generateProjectTypecheckModules(
@@ -195,6 +229,7 @@ export function checkProject(
   let emittedFiles: string[] | undefined;
 
   if (options.tsc || options.emitTypecheck) {
+    syncRouteTypesForCheck(absRoot);
     const typecheckDir = path.join(absRoot, '.sea', 'typecheck');
     const generated = generateProjectTypecheckModules(absRoot, {
       outDir: typecheckDir,

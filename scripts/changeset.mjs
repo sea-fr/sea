@@ -5,6 +5,10 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import {
+  isExactSemver,
+  runBumpVersionCli,
+} from './bump-version.mjs';
+import {
   collectWorkspacePackages,
   formatPrereleaseVersion,
   PACKAGE_ORDER,
@@ -29,12 +33,13 @@ const NOUNS = ['wave', 'reef', 'harbor', 'crest', 'drift', 'kelp', 'current', 't
 
 export function parseChangesetArgs(argv) {
   const [first, ...rest] = argv;
-  const knownCmds = new Set(['add', 'status', 'version', 'publish']);
+  const knownCmds = new Set(['add', 'status', 'version', 'bump', 'publish']);
   const command = first && !first.startsWith('-') && knownCmds.has(first) ? first : 'status';
   const args = command === first ? rest : argv;
 
   let packages = [];
   let bump = '';
+  let to = '';
   let summary = '';
   let snapshot = '';
   let dir = DEFAULT_CHANGESET_DIR;
@@ -45,6 +50,10 @@ export function parseChangesetArgs(argv) {
   let scope = '@sea-fr';
   let tag = '';
   let json = false;
+  let includeVscode = true;
+  let includeE2e = true;
+  let includeLock = true;
+  let includeExamples = false;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -67,6 +76,12 @@ export function parseChangesetArgs(argv) {
       bump = args[++i].trim();
     } else if (arg.startsWith('--bump=')) {
       bump = arg.slice('--bump='.length).trim();
+    } else if ((arg === '--to' || arg === '--version' || arg === '-v') && args[i + 1]) {
+      to = args[++i].trim();
+    } else if (arg.startsWith('--to=')) {
+      to = arg.slice('--to='.length).trim();
+    } else if (arg.startsWith('--version=')) {
+      to = arg.slice('--version='.length).trim();
     } else if ((arg === '--summary' || arg === '-m') && args[i + 1]) {
       summary = args[++i];
     } else if (arg.startsWith('--summary=')) {
@@ -90,6 +105,14 @@ export function parseChangesetArgs(argv) {
       skipBuild = true;
     } else if (arg === '--no-changelog') {
       syncChangelogs = false;
+    } else if (arg === '--no-vscode') {
+      includeVscode = false;
+    } else if (arg === '--no-e2e') {
+      includeE2e = false;
+    } else if (arg === '--no-lock') {
+      includeLock = false;
+    } else if (arg === '--with-examples') {
+      includeExamples = true;
     } else if (arg === '--target' && args[i + 1]) {
       target = args[++i];
     } else if (arg.startsWith('--target=')) {
@@ -104,13 +127,22 @@ export function parseChangesetArgs(argv) {
       tag = arg.slice('--tag='.length);
     } else if (arg === '--json') {
       json = true;
+    } else if (
+      !arg.startsWith('-') &&
+      (command === 'bump' || command === 'version') &&
+      !bump &&
+      !to
+    ) {
+      if (VALID_BUMPS.includes(arg)) bump = arg;
+      else if (isExactSemver(arg)) to = arg;
+      else bump = arg;
     }
   }
 
   return {
     command,
     packages,
-    bump,
+    bump: to || bump,
     summary,
     snapshot,
     dir,
@@ -121,6 +153,10 @@ export function parseChangesetArgs(argv) {
     scope,
     tag,
     json,
+    includeVscode,
+    includeE2e,
+    includeLock,
+    includeExamples,
   };
 }
 
@@ -535,7 +571,40 @@ export function runChangesetCli(opts) {
     return plan;
   }
 
+  if (opts.command === 'bump') {
+    return runBumpVersionCli({
+      bump: opts.bump || 'patch',
+      packages: opts.packages,
+      prerelease: '',
+      changelogSummary: opts.syncChangelogs ? opts.summary : '',
+      dryRun: opts.dryRun,
+      skipBuild: opts.skipBuild,
+      includeVscode: opts.includeVscode,
+      includeE2e: opts.includeE2e,
+      includeLock: opts.includeLock,
+      includeExamples: opts.includeExamples,
+      json: opts.json,
+      help: false,
+    });
+  }
+
   if (opts.command === 'version') {
+    if (opts.bump) {
+      return runBumpVersionCli({
+        bump: opts.bump,
+        packages: opts.packages,
+        prerelease: '',
+        changelogSummary: opts.syncChangelogs ? opts.summary : '',
+        dryRun: opts.dryRun,
+        skipBuild: opts.skipBuild,
+        includeVscode: opts.includeVscode,
+        includeE2e: opts.includeE2e,
+        includeLock: opts.includeLock,
+        includeExamples: opts.includeExamples,
+        json: opts.json,
+        help: false,
+      });
+    }
     const plan = applyChangesetVersion({
       changesetDir: opts.dir,
       snapshot: opts.snapshot,

@@ -6,6 +6,7 @@ import {
   prebundleEdgeEntry,
 } from './edge-bundler';
 import type { IsrInvalidationMode } from '@sea/server/kit';
+import { serializeContentNegotiationConfig } from './markdown';
 import type { SeaAdapter, SeaBuilder } from './types';
 
 export interface VercelIsrAdapterOptions {
@@ -144,10 +145,15 @@ export function adapterVercel(options: VercelAdapterOptions = {}): SeaAdapter {
           ? toPosixRelativeImport(stagingDir, middlewareFile)
           : null;
 
+        const serializedNeg = serializeContentNegotiationConfig(builder.config.contentNegotiation);
+
         const handlerOptsLines: string[] = [
           `  runtime: 'vercel-edge',`,
           `  csrfCheckOrigin: ${JSON.stringify(builder.config.csrf.checkOrigin)},`,
         ];
+        if (serializedNeg) {
+          handlerOptsLines.push(`  contentNegotiation: ${JSON.stringify(serializedNeg)},`);
+        }
         if (clientScript) {
           handlerOptsLines.push(`  clientScript: ${JSON.stringify(clientScript)},`);
         }
@@ -295,9 +301,14 @@ export default async function middleware(request, context = {}) {
       } else {
         builder.writeServer(path.join(funcDir, 'server'));
 
+        const serializedNeg = serializeContentNegotiationConfig(builder.config.contentNegotiation);
+
         const nodeHandlerOpts: string[] = [
           `  csrfCheckOrigin: ${JSON.stringify(builder.config.csrf.checkOrigin)},`,
         ];
+        if (serializedNeg) {
+          nodeHandlerOpts.push(`  contentNegotiation: ${JSON.stringify(serializedNeg)},`);
+        }
         if (clientScript) {
           nodeHandlerOpts.push(`  clientScript: ${JSON.stringify(clientScript)},`);
         }
@@ -367,6 +378,14 @@ export default async function (req, res) {
           src: '/.*',
           middlewarePath: '_middleware',
           continue: true,
+        });
+      }
+      const negCfg = builder.config.contentNegotiation;
+      if (negCfg?.enabled && negCfg.markdownEnabled && negCfg.acceptHeader) {
+        routes.push({
+          src: '^/(?!assets/)(.*)$',
+          has: [{ type: 'header', key: 'accept', value: '.*text/(?:x-)?markdown.*' }],
+          dest: '/render',
         });
       }
       routes.push(

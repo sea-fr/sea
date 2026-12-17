@@ -1,0 +1,39 @@
+<script lang="ts">
+  import { Form, useLoaderData } from '@sea-fr/router';
+  import type { PageData } from './$types';
+
+  const data = derive(() => useLoaderData<PageData>());
+</script>
+
+<template>
+  <section class="space-y-6">
+    <div class="flex items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold text-white">Protected Workspace</h1>
+        <p class="text-sm text-slate-400">
+          {data.user.email} &middot; role: {data.user.role}
+        </p>
+      </div>
+      <Form method="post" action="?/logout">
+        <button
+          type="submit"
+          class="rounded-lg border border-slate-700 hover:border-red-500 px-3 py-1.5 text-xs text-slate-200 cursor-pointer"
+        >
+          Sign Out
+        </button>
+      </Form>
+    </div>
+
+    {#if data.notice}
+      <p
+        class="rounded-lg border border-cyan-800 bg-cyan-950/40 px-3 py-2 text-xs text-cyan-200"
+      >
+        {data.notice}
+      </p>
+    {/if}
+
+    <p class="text-sm text-slate-300">
+      Total persisted SQLite projects: {data.projects.length}
+    </p>
+  </section>
+</template>

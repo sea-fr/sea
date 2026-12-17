@@ -706,5 +706,268 @@ describe('@sea/compiler end-to-end compilation', () => {
     expect(res.code).toContain('() => counterStore.name, ($v) => (counterStore.name = $v)');
     expect(res.code).toContain('$$eachBlock(');
   });
+
+  it('supports whitespace: "collapse" via CompileOptions and <template whitespace="collapse"> across DOM & SSR while preserving explicit interpolations', () => {
+    const source = `
+<script lang="ts">
+  let first = state('Ada');
+  let last = state('Lovelace');
+  let show = state(true);
+</script>
+<template whitespace="collapse">
+  <div class="card">
+    <h1>
+      Hello
+      {first}!
+    </h1>
+    <p>{first} {last}</p>
+    <p>{first}{' '}{last}</p>
+    {#if show}
+      <span>Active</span>
+    {/if}
+    <span>Done</span>
+  </div>
+</template>
+`;
+    const domRes = compile(source, { filename: 'Collapse.sea', target: 'dom', sourceMaps: false });
+    expect(domRes.diagnostics).toEqual([]);
+    assertValidEsm(domRes.code);
+    expect(domRes.code).toContain('<div class=\\"card\\"><h1>Hello <!>!</h1><p><!> <!></p><p><!> <!></p><!><span>Done</span></div>');
+
+    const ssrRes = compile(source, { filename: 'Collapse.sea', target: 'ssr', sourceMaps: false });
+    expect(ssrRes.diagnostics).toEqual([]);
+    assertValidEsm(ssrRes.code);
+    expect(ssrRes.code).toContain('"<div class=\\"card\\"><h1>Hello "');
+    expect(ssrRes.code).toContain('"!</h1><p>"');
+    expect(ssrRes.code).not.toContain('\\n    ');
+
+    const overridePreserve = compile(
+      `<template whitespace="preserve">\n  <div>\n    <span>Hi</span>\n  </div>\n</template>`,
+      { filename: 'PreserveOverride.sea', whitespace: 'collapse', sourceMaps: false }
+    );
+    expect(overridePreserve.code).toContain('\\n    <span>Hi</span>\\n  ');
+  });
+
+  it('trims template indentation whitespace inside <pre> around expression and directive tags while preserving intentional <pre> text spacing', () => {
+    const source = `
+<script lang="ts">
+  let a = state('one');
+  let b = state('two');
+  let items = state(['x', 'y']);
+</script>
+<template>
+  <pre class="expr-pre">
+    {@const upper = a.toUpperCase()}
+    {upper}
+    {b}
+  </pre>
+  <pre class="each-pre">
+    {#each items as item}
+      {item}{'\\n'}
+    {/each}
+  </pre>
+  <pre class="literal-pre">  keep
+    exact spacing  </pre>
+  <pre class="raw-nl">{a}\n{b}</pre>
+</template>
+`;
+    const domRes = compile(source, { filename: 'PreSmart.sea', target: 'dom', sourceMaps: false });
+    expect(domRes.diagnostics).toEqual([]);
+    assertValidEsm(domRes.code);
+    expect(domRes.code).toContain('<pre class=\\"expr-pre\\"><!><!></pre>');
+    expect(domRes.code).toContain('<pre class=\\"each-pre\\"><!></pre>');
+    expect(domRes.code).toContain('<pre class=\\"literal-pre\\">  keep\\n    exact spacing  </pre>');
+    expect(domRes.code).toContain('<pre class=\\"raw-nl\\"><!>\\n<!></pre>');
+
+    const ssrRes = compile(source, { filename: 'PreSmart.sea', target: 'ssr', sourceMaps: false });
+    expect(ssrRes.diagnostics).toEqual([]);
+    assertValidEsm(ssrRes.code);
+    expect(ssrRes.code).toContain('<pre class=\\"literal-pre\\">  keep\\n    exact spacing  </pre>');
+  });
+
+  it('compiles tuple/array and object destructuring with renaming and defaults in {#each} across DOM and SSR', () => {
+    const source = `
+<script lang="ts">
+  let pairs = state<[string, number][]>([['alpha', 10], ['beta', 20]]);
+  let users = state([{ id: 1, info: { name: 'Ada', role: 'admin' } }]);
+</script>
+<template>
+  <ul>
+    {#each pairs as [key, value], idx (key)}
+      <li data-key={key}>{idx}: {key} = {value * 2}</li>
+    {/each}
+  </ul>
+  <div>
+    {#each users as { id, info: { name, role = 'member' } }, i (id)}
+      <span class="user">{i}: {name} ({role})</span>
+    {/each}
+  </div>
+</template>
+`;
+    const domRes = compile(source, { filename: 'DestructureEach.sea', target: 'dom', sourceMaps: false });
+    expect(domRes.diagnostics).toEqual([]);
+    assertValidEsm(domRes.code);
+    expect(domRes.code).toContain('([key, value], idx) => key');
+    expect(domRes.code).toContain('const key = $$computed(');
+    expect(domRes.code).toContain('const value = $$computed(');
+    expect(domRes.code).toContain('key.get()');
+    expect(domRes.code).toContain('value.get() * 2');
+    expect(domRes.code).toContain('const name = $$computed(');
+    expect(domRes.code).toContain('const role = $$computed(');
+    expect(domRes.code).toContain('name.get()');
+    expect(domRes.code).toContain('role.get()');
+
+    const ssrRes = compile(source, { filename: 'DestructureEach.sea', target: 'ssr', sourceMaps: false });
+    expect(ssrRes.diagnostics).toEqual([]);
+    assertValidEsm(ssrRes.code);
+    expect(ssrRes.code).toContain('$$ssrEach(');
+    expect(ssrRes.code).toContain('const key = $$computed(');
+    expect(ssrRes.code).toContain('const value = $$computed(');
+  });
+
+  it('normalizes HTML entities on static text and attributes before escaping without double escaping', () => {
+    const source = `
+<template>
+  <div title="Copyright &copy; 2026 &amp; &quot;Sea&quot;">
+    <p>Copyright &copy; 2026 &amp; &lt;Sea Framework&gt; &trade; &mdash; &ndash;</p>
+    <span>Price: 100 &#36; or &#x24; and &bull; &hellip;</span>
+    <code>&lbrace;literalBraces&rbrace; &#123;code&#125;</code>
+    <p>Raw &amp; and unencoded &amp; test</p>
+  </div>
+</template>
+`;
+    const domRes = compile(source, { filename: 'Entities.sea', target: 'dom', sourceMaps: false });
+    expect(domRes.diagnostics).toEqual([]);
+    assertValidEsm(domRes.code);
+    expect(domRes.code).toContain('title=\\"Copyright © 2026 &amp; &quot;Sea&quot;\\"');
+    expect(domRes.code).toContain('<p>Copyright © 2026 &amp; &lt;Sea Framework&gt; ™ — –</p>');
+    expect(domRes.code).toContain('<span>Price: 100 $ or $ and • …</span>');
+    expect(domRes.code).toContain('<code>{literalBraces} {code}</code>');
+    expect(domRes.code).not.toContain('&amp;copy;');
+    expect(domRes.code).not.toContain('&amp;amp;');
+    expect(domRes.code).not.toContain('&amp;lt;');
+
+    const ssrRes = compile(source, { filename: 'Entities.sea', target: 'ssr', sourceMaps: false });
+    expect(ssrRes.diagnostics).toEqual([]);
+    assertValidEsm(ssrRes.code);
+    expect(ssrRes.code).toContain('Copyright © 2026 &amp; &quot;Sea&quot;');
+    expect(ssrRes.code).toContain('Copyright © 2026 &amp; &lt;Sea Framework&gt; ™ — –');
+    expect(ssrRes.code).not.toContain('&amp;copy;');
+  });
+
+  it('emits component, template, and attribute dev metadata in dev: true mode and omits it in production mode', () => {
+    const source = `
+<script lang="ts">
+  let query = state('');
+  let active = state(false);
+  function submit() {}
+</script>
+<template>
+  <form onsubmit={submit}>
+    <input class={active ? 'on' : 'off'} bind:value={query} />
+  </form>
+</template>
+`;
+    const devRes = compile(source, { filename: 'SearchForm.sea', target: 'dom', dev: true, sourceMaps: false });
+    expect(devRes.diagnostics).toEqual([]);
+    assertValidEsm(devRes.code);
+    expect(devRes.code).toContain('"SearchForm"');
+    expect(devRes.code).toContain('<form onsubmit={submit}>');
+    expect(devRes.code).toContain("<input class={active ? 'on' : 'off'} bind:value={query} />");
+    expect(devRes.code).toContain('"attribute":"on:submit"');
+    expect(devRes.code).toContain('"attribute":"class"');
+    expect(devRes.code).toContain('"attribute":"bind:value"');
+
+    const prodRes = compile(source, { filename: 'SearchForm.sea', target: 'dom', dev: false, sourceMaps: false });
+    expect(prodRes.diagnostics).toEqual([]);
+    assertValidEsm(prodRes.code);
+    expect(prodRes.code).not.toContain('"attribute":"bind:value"');
+    expect(prodRes.code).not.toContain('<form onsubmit={submit}>');
+  });
+
+  it('tracks spring(), tweened(), and zero-argument .get() store reads inside $$effect blocks', () => {
+    const source = `
+<script lang="ts">
+  import { spring, tweened } from '@sea/motion';
+  const scale = spring(1);
+  const progress = tweened(0);
+  const custom = createMotionStore();
+  function readCustomScale() {
+    return custom.get() * 100;
+  }
+</script>
+<template>
+  <div style="transform: scale({scale.get()})">{progress.get().toFixed(2)}</div>
+  <span>{readCustomScale()}</span>
+</template>
+`;
+    const res = compile(source, { filename: 'MotionStore.sea', target: 'dom', sourceMaps: false });
+    expect(res.diagnostics).toEqual([]);
+    assertValidEsm(res.code);
+    expect(res.meta.reactiveBindings).toContain('scale');
+    expect(res.meta.reactiveBindings).toContain('progress');
+    expect(res.code).toContain('$$effect(() => $$setAttr(');
+    expect(res.code).toContain('scale.get()');
+    expect(res.code).toContain('$$effect(() => $$setText(');
+    expect(res.code).toContain('progress.get().toFixed(2)');
+    expect(res.code).toContain('readCustomScale()');
+  });
+
+  it('tracks aliased and namespace-created reactive stores and emits diagnostics SEA302/SEA303/SEA304 for invalid macro usage', () => {
+    const validAliasSource = `
+<script lang="ts">
+  import * as motion from '@sea/motion';
+  const s1 = motion.spring(1);
+  const s1Alias = s1;
+</script>
+<template><p>{s1Alias.get()}</p></template>
+`;
+    const validRes = compile(validAliasSource, { filename: 'AliasStore.sea', target: 'dom', sourceMaps: false });
+    expect(validRes.diagnostics).toEqual([]);
+    expect(validRes.meta.reactiveBindings).toContain('s1');
+    expect(validRes.meta.reactiveBindings).toContain('s1Alias');
+    expect(validRes.code).toContain('$$effect(() => $$setText(');
+
+    const badMacroSource = `
+<script lang="ts">
+  let { a } = state({ a: 1 });
+  let { x } = reactive({ x: 2 });
+  function makeInner() {
+    let nested = state(0);
+    return nested;
+  }
+</script>
+<template><p>{x}</p></template>
+`;
+    const badRes = compile(badMacroSource, { filename: 'BadMacros.sea', target: 'dom', sourceMaps: false });
+    expect(badRes.diagnostics.some((d) => d.code === 'SEA302' && d.severity === 'error')).toBe(true);
+    expect(badRes.diagnostics.some((d) => d.code === 'SEA303' && d.severity === 'warning')).toBe(true);
+    expect(badRes.diagnostics.some((d) => d.code === 'SEA304' && d.severity === 'error')).toBe(true);
+  });
+
+  it('preserves deep reactivity via $$reactive() when reassigning state() arrays or objects', () => {
+    const source = `
+<script lang="ts">
+  let items = state([{ id: 1, done: false }]);
+  let draft = state('');
+  function add(title: string) {
+    items = [...items, { id: 2, done: false }];
+    draft = '';
+  }
+</script>
+<template>
+  <ul>
+    {#each items as item (item.id)}
+      <li class:done={item.done}>{item.id}</li>
+    {/each}
+  </ul>
+</template>
+`;
+    const res = compile(source, { filename: 'ReassignReactive.sea', target: 'dom', sourceMaps: false });
+    expect(res.diagnostics).toEqual([]);
+    assertValidEsm(res.code);
+    expect(res.code).toContain('items.set($$reactive([...items.get(), { id: 2, done: false }]))');
+    expect(res.code).toContain("draft.set('')");
+  });
 });
 

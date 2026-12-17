@@ -26,8 +26,11 @@ export {
   captureWindowScroll,
   createBrowserHistory,
   createMemoryHistory,
+  ensureHistoryEntryKey,
+  findHashTargetElement,
   getHistoryEntryKey,
   restoreWindowScroll,
+  scrollToHashTarget,
   type BrowserHistoryOptions,
   type MemoryHistoryOptions,
 } from './history';
@@ -98,6 +101,13 @@ export {
 } from './components';
 
 export {
+  isRouterDevMode,
+  resolveRouteErrorDetails,
+  type RouteErrorDevContext,
+  type RouteErrorDevDetails,
+} from './dev';
+
+export {
   ROUTE_MANIFEST_VERSION,
   type ActionResultEnvelope,
   type ActionResultType,
@@ -143,8 +153,11 @@ export {
   type RouterHydrationState,
   type RouterOptions,
   type RouterViewProps,
+  type ScrollBehaviorMode,
+  type ScrollOffset,
   type ScrollPosition,
   type ScrollRestorationMode,
+  type ScrollRestoreOptions,
   type SeaRouteMap,
   type SerializedRouterError,
   type StandardParamSchemaLike,

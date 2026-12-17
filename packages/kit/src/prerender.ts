@@ -1,11 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SeaRequestHandler } from './handler';
+import {
+  htmlToMarkdown,
+  normalizeContentNegotiationConfig,
+  normalizeRoutePattern,
+  resolveRouteEntrySeedToPath,
+  shouldPrerenderMarkdown,
+} from './markdown';
 import type {
+  ContentNegotiationConfig,
   PrerenderConfig,
+  PrerenderEntrySeed,
+  PrerenderRouteEntriesInput,
   PrerenderedPage,
   ServerManifest,
   ServerManifestRoute,
+  TrailingSlashMode,
 } from './types';
 
 const LINK_HREF_RE = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
@@ -54,31 +65,23 @@ function extractInternalLinks(
   return discovered;
 }
 
-function buildPathFromParams(
-  pattern: string,
-  params: Record<string, string>
-): string {
-  let out = pattern;
-  for (const [k, v] of Object.entries(params)) {
-    out = out.replace(new RegExp(`:${k}(?:=[a-zA-Z_$][a-zA-Z0-9_$-]*)?`, 'g'), encodeURIComponent(v));
-    out = out.replace(
-      new RegExp(`\\*${k}(?:=[a-zA-Z_$][a-zA-Z0-9_$-]*)?`, 'g'),
-      v.split('/').map(encodeURIComponent).join('/')
-    );
-  }
-  return out;
-}
-
 function routePathToOutputFiles(
   routePath: string,
-  outDir: string
-): { htmlFile: string; dataFile: string } {
+  outDir: string,
+  trailingSlash: TrailingSlashMode = 'ignore'
+): { htmlFile: string; dataFile: string; markdownFile: string } {
   const clean = routePath === '/' ? '' : routePath.replace(/^\/+|\/+$/g, '');
-  const htmlRel = clean ? path.join(clean, 'index.html') : 'index.html';
+  const htmlRel = !clean
+    ? 'index.html'
+    : trailingSlash === 'never'
+      ? `${clean}.html`
+      : path.join(clean, 'index.html');
   const dataRel = clean ? path.join(clean, '__data.json') : '__data.json';
+  const mdRel = clean ? `${clean}.md` : 'index.md';
   return {
     htmlFile: path.join(outDir, htmlRel),
     dataFile: path.join(outDir, dataRel),
+    markdownFile: path.join(outDir, mdRel),
   };
 }
 
@@ -95,17 +98,26 @@ function safeWriteFile(baseDir: string, targetFile: string, content: string): vo
   fs.writeFileSync(resolvedTarget, content, 'utf8');
 }
 
+async function resolveRouteEntriesInput(
+  input: PrerenderRouteEntriesInput
+): Promise<readonly PrerenderEntrySeed[]> {
+  const raw = typeof input === 'function' ? await input() : input;
+  return Array.isArray(raw) ? raw : [];
+}
+
 export interface PrerenderRunOptions {
   readonly manifest: ServerManifest;
   readonly handler: SeaRequestHandler;
   readonly outDir: string;
   readonly config?: PrerenderConfig;
+  readonly contentNegotiation?: ContentNegotiationConfig | boolean;
   readonly origin?: string;
 }
 
 /**
- * Crawls & prerenders static / SSG routes (`export const prerender = true | 'auto'`)
- * into HTML files + `/__data.json` payloads ready for static or hybrid adapters.
+ * Crawls & prerenders static / SSG routes (`export const prerender = true | 'auto'` and
+ * dynamic `entries()` seeds from route modules or `sea.config.ts`) into HTML files,
+ * `/__data.json` payloads, and optional companion `.md` documents for AI agents.
  */
 export async function prerenderSite(
   options: PrerenderRunOptions
@@ -113,25 +125,90 @@ export async function prerenderSite(
   const cfg = options.config ?? {};
   if (cfg.enabled === false) return [];
 
+  const negConfig = normalizeContentNegotiationConfig(options.contentNegotiation, cfg);
+  const emitMarkdown = shouldPrerenderMarkdown(cfg, negConfig);
+  const emitHtml = !cfg.formats || cfg.formats.length === 0 || cfg.formats.includes('html');
+
   const origin = options.origin ?? 'http://sea.prerender';
   const base = options.manifest.base ?? '/';
   const cleanBase = base === '/' ? '' : base.replace(/\/+$/, '');
   const crawl = cfg.crawl !== false;
   const handleHttpError = cfg.handleHttpError ?? 'fail';
 
-  const queue: Array<{ path: string; referrer?: string; explicit: boolean }> = [];
+  const queue: Array<{ path: string; referrer?: string; explicit: boolean; routeId?: string }> = [];
   const seen = new Set<string>();
+  const explicitPaths = new Set<string>();
   const results: PrerenderedPage[] = [];
 
-  const enqueue = (routePath: string, referrer?: string, explicit = false): void => {
+  const enqueue = (
+    routePath: string,
+    referrer?: string,
+    explicit = false,
+    routeId?: string
+  ): void => {
     const normalized = routePath === '/' ? '/' : `/${routePath.replace(/^\/+|\/+$/g, '')}`;
+    if (explicit) explicitPaths.add(normalized);
     if (seen.has(normalized)) return;
     seen.add(normalized);
-    queue.push({ path: normalized, referrer, explicit });
+    queue.push({ path: normalized, referrer, explicit, routeId });
   };
+
+  // Parse config.entries (supports string[], () => string[], or { '/docs/[slug]': entries })
+  const configRouteEntriesMap = new Map<
+    string,
+    { rawPattern: string; input: PrerenderRouteEntriesInput; consumed: boolean }
+  >();
+  const configFlatEntries: string[] = [];
+  let prerenderAllStatic = cfg.default === true;
+
+  if (cfg.entries) {
+    if (typeof cfg.entries === 'function') {
+      const generated = await cfg.entries();
+      for (const item of generated) {
+        if (typeof item === 'string' && item.trim()) {
+          const t = item.trim();
+          if (t === '*') prerenderAllStatic = true;
+          else configFlatEntries.push(t);
+        }
+      }
+    } else if (Array.isArray(cfg.entries)) {
+      for (const item of cfg.entries) {
+        if (typeof item === 'function') {
+          const produced = await item();
+          if (Array.isArray(produced)) {
+            for (const sub of produced) {
+              if (typeof sub === 'string' && sub.trim()) {
+                const t = sub.trim();
+                if (t === '*') prerenderAllStatic = true;
+                else configFlatEntries.push(t);
+              }
+            }
+          } else if (typeof produced === 'string' && produced.trim()) {
+            const t = produced.trim();
+            if (t === '*') prerenderAllStatic = true;
+            else configFlatEntries.push(t);
+          }
+        } else if (typeof item === 'string' && item.trim()) {
+          const t = item.trim();
+          if (t === '*') prerenderAllStatic = true;
+          else configFlatEntries.push(t);
+        }
+      }
+    } else if (typeof cfg.entries === 'object') {
+      for (const [pattern, entryInput] of Object.entries(cfg.entries)) {
+        const normalizedPattern = normalizeRoutePattern(pattern);
+        configRouteEntriesMap.set(normalizedPattern, {
+          rawPattern: pattern,
+          input: entryInput,
+          consumed: false,
+        });
+      }
+    }
+  }
 
   // Seed static prerenderable routes and dynamic `entries()` seeds
   const routePrerenderFlags = new Map<string, boolean | 'auto'>();
+  const routeTrailingSlashMap = new Map<string, TrailingSlashMode>();
 
   for (const route of options.manifest.routes) {
     let prerenderFlag: boolean | 'auto' | undefined = undefined;
@@ -161,33 +238,78 @@ export async function prerenderSite(
       routePrerenderFlags.set(route.fullPath, prerenderFlag);
     }
 
-    const isStaticPattern = !route.fullPath.includes(':') && !route.fullPath.includes('*');
+    if (prerenderFlag === false) {
+      continue;
+    }
 
-    if (prerenderFlag === true) {
-      if (isStaticPattern) {
-        enqueue(route.fullPath, undefined, true);
-      } else if (routeMod?.entries) {
-        const paramEntries = await routeMod.entries();
-        for (const p of paramEntries) {
-          enqueue(buildPathFromParams(route.fullPath, p), undefined, true);
-        }
+    const isStaticPattern = !route.fullPath.includes(':') && !route.fullPath.includes('*');
+    const normalizedRoutePattern = normalizeRoutePattern(route.fullPath);
+    const configRouteEntry = configRouteEntriesMap.get(normalizedRoutePattern);
+    const effectiveTrailingSlash = routeMod?.trailingSlash ?? cfg.trailingSlash;
+    if (effectiveTrailingSlash && isStaticPattern) {
+      routeTrailingSlashMap.set(route.fullPath, effectiveTrailingSlash);
+    }
+
+    if (isStaticPattern) {
+      if (
+        prerenderFlag === true ||
+        (prerenderAllStatic && prerenderFlag === undefined)
+      ) {
+        enqueue(route.fullPath, undefined, true, route.id);
+      } else if (prerenderFlag === 'auto') {
+        enqueue(route.fullPath, undefined, false, route.id);
       }
-    } else if (prerenderFlag === 'auto' && isStaticPattern) {
-      enqueue(route.fullPath, undefined, false);
+    }
+
+    // Dynamic or catch-all route entries() from `.server.ts`
+    if (routeMod?.entries) {
+      const paramEntries = await routeMod.entries();
+      for (const seed of paramEntries) {
+        const resolved = resolveRouteEntrySeedToPath(route.fullPath, seed);
+        if (effectiveTrailingSlash) {
+          routeTrailingSlashMap.set(resolved, effectiveTrailingSlash);
+        }
+        enqueue(resolved, undefined, true, route.id);
+      }
+    }
+
+    // Dynamic or static entries from `sea.config.ts` (`prerender.entries['/docs/[slug]']`)
+    if (configRouteEntry) {
+      configRouteEntry.consumed = true;
+      const paramEntries = await resolveRouteEntriesInput(configRouteEntry.input);
+      for (const seed of paramEntries) {
+        const resolved = resolveRouteEntrySeedToPath(route.fullPath, seed);
+        if (effectiveTrailingSlash) {
+          routeTrailingSlashMap.set(resolved, effectiveTrailingSlash);
+        }
+        enqueue(resolved, undefined, true, route.id);
+      }
     }
   }
 
-  // Seed user-configured explicit entries
-  if (cfg.entries) {
-    for (const entry of cfg.entries) {
-      enqueue(entry, undefined, true);
+  // Seed unconsumed route-map entries (e.g., when config maps a pattern directly)
+  for (const [normalizedPattern, entry] of configRouteEntriesMap.entries()) {
+    if (entry.consumed) continue;
+    const paramEntries = await resolveRouteEntriesInput(entry.input);
+    for (const seed of paramEntries) {
+      const resolved = resolveRouteEntrySeedToPath(normalizedPattern, seed);
+      enqueue(resolved, undefined, true);
     }
+  }
+
+  // Seed flat user-configured explicit entries
+  for (const entry of configFlatEntries) {
+    enqueue(entry, undefined, true);
   }
 
   while (queue.length > 0) {
     const item = queue.shift()!;
     const reqPath = `${cleanBase}${item.path === '/' ? '/' : item.path}`;
-    const res = await options.handler(new Request(`${origin}${reqPath}`));
+    const res = await options.handler(
+      new Request(`${origin}${reqPath}`, {
+        headers: { accept: 'text/html' },
+      })
+    );
 
     if (res.status >= 400) {
       const errInfo = {
@@ -209,11 +331,22 @@ export async function prerenderSite(
 
     const html = await res.text();
     const isIsrManaged = res.headers.has('x-sea-cache');
-    const explicitPrerender = routePrerenderFlags.get(item.path) === true;
+    const explicitPrerender =
+      item.explicit ||
+      explicitPaths.has(item.path) ||
+      routePrerenderFlags.get(item.path) === true;
 
     if (!isIsrManaged || explicitPrerender) {
-      const { htmlFile, dataFile } = routePathToOutputFiles(item.path, options.outDir);
-      safeWriteFile(options.outDir, htmlFile, html);
+      const itemTrailingSlash =
+        routeTrailingSlashMap.get(item.path) ?? cfg.trailingSlash ?? 'ignore';
+      const { htmlFile, dataFile, markdownFile } = routePathToOutputFiles(
+        item.path,
+        options.outDir,
+        itemTrailingSlash
+      );
+      if (emitHtml) {
+        safeWriteFile(options.outDir, htmlFile, html);
+      }
 
       // Fetch companion `/__data.json` if server loader exists
       let writtenDataFile: string | undefined;
@@ -225,10 +358,44 @@ export async function prerenderSite(
         writtenDataFile = dataFile;
       }
 
+      // Emit companion `.md` output when dual HTML + Markdown output is enabled
+      let writtenMarkdownFile: string | undefined;
+      if (emitMarkdown) {
+        let mdContent: string | undefined;
+        const mdRes = await options.handler(
+          new Request(`${origin}${reqPath}`, {
+            headers: { accept: 'text/markdown' },
+          })
+        );
+        if (
+          mdRes.ok &&
+          (mdRes.headers.get('content-type') ?? '').toLowerCase().includes('text/markdown')
+        ) {
+          mdContent = await mdRes.text();
+        } else if (negConfig.markdown.transform) {
+          mdContent = await negConfig.markdown.transform({
+            html,
+            routePath: item.path,
+            params: {},
+            url: new URL(`${origin}${reqPath}`),
+          });
+        } else {
+          mdContent = htmlToMarkdown(html, {
+            ...negConfig.markdown,
+            url: item.path,
+          });
+        }
+
+        safeWriteFile(options.outDir, markdownFile, mdContent);
+        writtenMarkdownFile = markdownFile;
+      }
+
       results.push({
         routePath: item.path,
+        ...(item.routeId ? { routeId: item.routeId } : {}),
         htmlFile,
         dataFile: writtenDataFile,
+        markdownFile: writtenMarkdownFile,
         status: res.status,
       });
     }
@@ -240,6 +407,21 @@ export async function prerenderSite(
           enqueue(linkPath, item.path, false);
         }
       }
+    }
+  }
+
+  // Emit static 404.html when manifest defines a custom notFound (`404.sea`) page
+  if (emitHtml && cfg.emitNotFound !== false && options.manifest.notFound) {
+    const notFoundPath = `${cleanBase}/__sea_404_prerender_probe__`;
+    const notFoundRes = await options.handler(
+      new Request(`${origin}${notFoundPath}`, {
+        headers: { accept: 'text/html' },
+      })
+    );
+    const nfCt = notFoundRes.headers.get('content-type') ?? '';
+    if (nfCt.includes('text/html')) {
+      const nfHtml = await notFoundRes.text();
+      safeWriteFile(options.outDir, path.join(options.outDir, '404.html'), nfHtml);
     }
   }
 

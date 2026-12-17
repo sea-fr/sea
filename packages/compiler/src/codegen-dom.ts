@@ -1,10 +1,10 @@
 import { parse } from '@babel/parser';
-import { escapeAttr, escapeHtml, isVoidElement } from '@sea/shared';
+import { escapeAttr, escapeHtml, isVoidElement, normalizeHtmlEntities } from '@sea/shared';
 import MagicString from 'magic-string';
 import type * as bt from './babel-ast';
 import { scopeAttributeName } from './css-scoper';
 import { buildAccurateSourceMap } from './sourcemap';
-import type { ScriptAnalysis } from './script-analyzer';
+import { extractPatternIdentifiers, type ScriptAnalysis } from './script-analyzer';
 import type {
   AttributeNode,
   ElementNode,
@@ -28,6 +28,7 @@ export interface DomCodegenOptions {
   template: TemplateAst | null;
   eachLocals: WeakMap<ExpressionInfo, Set<string>>;
   sourceMaps?: boolean;
+  dev?: boolean;
 }
 
 export interface DomCodegenOutput {
@@ -103,6 +104,7 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
     template,
     eachLocals,
     sourceMaps = true,
+    dev = false,
   } = options;
 
   const domHelpers = new Set<string>(script.usedRuntimeHelpers);
@@ -119,11 +121,73 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
       id = `_tmpl_${templateCounter++}`;
       templateCache.set(key, id);
       domHelpers.add('template');
+      const extraArgs = dev
+        ? `, ${isSvgFragment ? 'true' : 'false'}, ${JSON.stringify(componentName)}`
+        : isSvgFragment
+          ? ', true'
+          : '';
       hoistedTemplates.push(
-        `const ${id} = $$template(${JSON.stringify(html)}${isSvgFragment ? ', true' : ''});`
+        `const ${id} = $$template(${JSON.stringify(html)}${extraArgs});`
       );
     }
     return id;
+  };
+
+  const buildElementTemplatePreview = (node: ElementNode): string => {
+    const startOff = node.span?.start?.offset;
+    const endOff = node.span?.end?.offset;
+    if (typeof startOff === 'number' && typeof endOff === 'number' && endOff > startOff) {
+      const slice = source.slice(startOff, endOff);
+      // Extract the opening tag cleanly (respecting quotes and template expression braces)
+      let quote: string | null = null;
+      let braceDepth = 0;
+      let openTagEnd = -1;
+      for (let i = 0; i < slice.length; i++) {
+        const ch = slice[i]!;
+        if (quote) {
+          if (ch === '\\') {
+            i++;
+            continue;
+          }
+          if (ch === quote) quote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'" || ch === '`') {
+          quote = ch;
+          continue;
+        }
+        if (ch === '{') {
+          braceDepth++;
+          continue;
+        }
+        if (ch === '}') {
+          if (braceDepth > 0) braceDepth--;
+          continue;
+        }
+        if (ch === '>' && braceDepth === 0) {
+          openTagEnd = i + 1;
+          break;
+        }
+      }
+      const rawTag = (openTagEnd > 0 ? slice.slice(0, openTagEnd) : slice)
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (rawTag) {
+        return rawTag.length > 100 ? `${rawTag.slice(0, 97)}...` : rawTag;
+      }
+    }
+    return `<${node.tag}>`;
+  };
+
+  const formatDevMetaArg = (node: ElementNode, attrLabel?: string): string => {
+    const meta: { component: string; template: string; attribute?: string } = {
+      component: componentName,
+      template: buildElementTemplatePreview(node),
+    };
+    if (attrLabel) {
+      meta.attribute = attrLabel;
+    }
+    return JSON.stringify(meta);
   };
 
   const nextVar = (prefix: string): string => `_${prefix}${varCounter++}`;
@@ -141,7 +205,8 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
   function compileFragment(
     children: TemplateChild[],
     fnArgs = '',
-    parentNamespace: 'html' | 'svg' = 'html'
+    parentNamespace: 'html' | 'svg' = 'html',
+    preambleLines: string[] = []
   ): {
     fnCode: string;
   } {
@@ -150,7 +215,7 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
     const bindings: Array<{ path: string[]; emit: (nodeVar: string, lines: string[]) => void }> = [];
 
     function walkNodes(
-      nodes: TemplateChild[],
+      rawNodes: TemplateChild[],
       pathPrefix: string[],
       currentNamespace: 'html' | 'svg'
     ): void {
@@ -166,21 +231,9 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
         }
       };
 
-      for (const node of nodes) {
-        if (node.kind === 'comment') {
-          htmlParts.push(`<!--${node.value}-->`);
-          advanceStep();
-          continue;
-        }
-
-        if (node.kind === 'text') {
-          htmlParts.push(escapeHtml(node.value));
-          advanceStep();
-          continue;
-        }
-
+      // Process and register all const declarations at this block scope first
+      for (const node of rawNodes) {
         if (node.kind === 'const') {
-          // Handled via setup lines inside fragment
           const code = exprCode(node.expr);
           const varName = node.runtimeName ?? node.name;
           if (node.isReactive) {
@@ -199,6 +252,42 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
               },
             });
           }
+        }
+      }
+
+      // Filter out non-DOM directives and merge adjacent text nodes so DOM step offsets match the browser 1:1
+      const nodes: TemplateChild[] = [];
+      for (const node of rawNodes) {
+        if (node.kind === 'const') continue;
+        const prev = nodes[nodes.length - 1];
+        if (node.kind === 'text') {
+          if (node.value.length === 0) continue;
+          if (prev && prev.kind === 'text') {
+            nodes[nodes.length - 1] = {
+              kind: 'text',
+              value: prev.value + node.value,
+              span: { start: prev.span.start, end: node.span.end },
+            };
+            continue;
+          }
+        }
+        nodes.push(node);
+      }
+
+      for (const node of nodes) {
+        if (node.kind === 'comment') {
+          htmlParts.push(`<!--${node.value}-->`);
+          advanceStep();
+          continue;
+        }
+
+        if (node.kind === 'text') {
+          htmlParts.push(escapeHtml(normalizeHtmlEntities(node.value)));
+          advanceStep();
+          continue;
+        }
+
+        if (node.kind === 'const') {
           continue;
         }
 
@@ -292,8 +381,24 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
             const keyFn = node.key
               ? `(${node.item}${node.index ? `, ${node.index}` : ''}) => ${node.key.rewritten}`
               : 'null';
-            const bodyArgs = node.index ? `${node.item}, ${node.index}` : node.item;
-            const bodyFn = compileFragment(node.children, bodyArgs, blockNs).fnCode;
+            const isPattern = node.item.trim().startsWith('[') || node.item.trim().startsWith('{');
+            let bodyArgs = node.index ? `${node.item}, ${node.index}` : node.item;
+            const preambleLines: string[] = [];
+
+            if (isPattern) {
+              const rawItemVar = nextVar('item');
+              bodyArgs = node.index ? `${rawItemVar}, ${node.index}` : rawItemVar;
+              const boundNames = extractPatternIdentifiers(node.item);
+              const fallback = node.item.trim().startsWith('[') ? '[]' : '{}';
+              reactivityHelpers.add('computed');
+              for (const name of boundNames) {
+                preambleLines.push(
+                  `const ${name} = $$computed(() => { try { const ${node.item} = (${rawItemVar}.get()) ?? ${fallback}; return ${name}; } catch { return undefined; } });`
+                );
+              }
+            }
+
+            const bodyFn = compileFragment(node.children, bodyArgs, blockNs, preambleLines).fnCode;
             const elseFn = node.elseChildren
               ? compileFragment(node.elseChildren, '', blockNs).fnCode
               : 'null';
@@ -543,7 +648,7 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
                   prop.name.toLowerCase().startsWith('aria-') ? `${prop.name}="true"` : prop.name
                 );
               } else if (typeof prop.value === 'string') {
-                staticAttrs.push(`${prop.name}="${escapeAttr(prop.value)}"`);
+                staticAttrs.push(`${prop.name}="${escapeAttr(normalizeHtmlEntities(prop.value))}"`);
               }
             } else if (prop.kind === 'slot-target') {
               staticAttrs.push(`slot="${escapeAttr(prop.slotName)}"`);
@@ -562,19 +667,20 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
               const useProp = DOM_PROPERTY_ATTRS.has(prop.name);
               const helper = useProp ? 'setProp' : 'setAttr';
               domHelpers.add(helper);
+              const devArg = dev && !useProp ? `, ${formatDevMetaArg(node, prop.name)}` : '';
               if (expr.isReactive) {
                 reactivityHelpers.add('effect');
                 bindings.push({
                   path: elPath,
                   emit: (elVar, lines) => {
-                    lines.push(`$$effect(() => $$${helper}(${elVar}, ${JSON.stringify(prop.name)}, ${code}));`);
+                    lines.push(`$$effect(() => $$${helper}(${elVar}, ${JSON.stringify(prop.name)}, ${code}${devArg}));`);
                   },
                 });
               } else {
                 bindings.push({
                   path: elPath,
                   emit: (elVar, lines) => {
-                    lines.push(`$$${helper}(${elVar}, ${JSON.stringify(prop.name)}, ${code});`);
+                    lines.push(`$$${helper}(${elVar}, ${JSON.stringify(prop.name)}, ${code}${devArg});`);
                   },
                 });
               }
@@ -685,6 +791,8 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
                   ? exprCode(prop.expr)
                   : `() => ${exprCode(prop.expr)}`;
                 const setterCode = prop.setterExpr ? exprCode(prop.setterExpr) : '() => {}';
+                const devBindArg =
+                  dev && helper === 'bindValue' ? `, ${formatDevMetaArg(node, 'bind:value')}` : '';
                 bindings.push({
                   path: elPath,
                   emit: (elVar, lines) => {
@@ -693,7 +801,7 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
                         `$$bindProp(${elVar}, ${JSON.stringify(prop.target)}, ${getterCode}, ${setterCode});`
                       );
                     } else {
-                      lines.push(`$$${helper}(${elVar}, ${getterCode}, ${setterCode});`);
+                      lines.push(`$$${helper}(${elVar}, ${getterCode}, ${setterCode}${devBindArg});`);
                     }
                   },
                 });
@@ -710,15 +818,21 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
             } else if (prop.kind === 'event') {
               domHelpers.add('listen');
               const handlerCode = exprCode(prop.handler);
-              const optsLiteral =
+              const modsObj =
                 prop.modifiers.length > 0
-                  ? `, ${JSON.stringify(Object.fromEntries(prop.modifiers.map((m) => [m, true])))}`
+                  ? JSON.stringify(Object.fromEntries(prop.modifiers.map((m) => [m, true])))
                   : '';
+              const optsLiteral = modsObj
+                ? `, ${modsObj}`
+                : dev
+                  ? ', undefined'
+                  : '';
+              const devEventArg = dev ? `, ${formatDevMetaArg(node, `on:${prop.event}`)}` : '';
               bindings.push({
                 path: elPath,
                 emit: (elVar, lines) => {
                   lines.push(
-                    `$$listen(${elVar}, ${JSON.stringify(prop.event)}, ${handlerCode}${optsLiteral});`
+                    `$$listen(${elVar}, ${JSON.stringify(prop.event)}, ${handlerCode}${optsLiteral}${devEventArg});`
                   );
                 },
               });
@@ -734,19 +848,20 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
             } else if (prop.kind === 'spread') {
               domHelpers.add('setSpread');
               const spreadCode = exprCode(prop.expr);
+              const devSpreadArg = dev ? `, ${formatDevMetaArg(node, '...spread')}` : '';
               if (prop.expr.isReactive) {
                 reactivityHelpers.add('effect');
                 bindings.push({
                   path: elPath,
                   emit: (elVar, lines) => {
-                    lines.push(`$$effect(() => $$setSpread(${elVar}, ${spreadCode}));`);
+                    lines.push(`$$effect(() => $$setSpread(${elVar}, ${spreadCode}${devSpreadArg}));`);
                   },
                 });
               } else {
                 bindings.push({
                   path: elPath,
                   emit: (elVar, lines) => {
-                    lines.push(`$$setSpread(${elVar}, ${spreadCode});`);
+                    lines.push(`$$setSpread(${elVar}, ${spreadCode}${devSpreadArg});`);
                   },
                 });
               }
@@ -913,13 +1028,13 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
     const isSvgFragment = !hasRootSvgElement && (parentNamespace === 'svg' || hasSvgElement);
     const tmplId = getOrCreateTemplate(html, isSvgFragment);
 
-    if (bindings.length === 0) {
+    if (bindings.length === 0 && preambleLines.length === 0) {
       return {
         fnCode: `(${fnArgs}) => ${tmplId}()`,
       };
     }
 
-    const bodyLines: string[] = [];
+    const bodyLines: string[] = [...preambleLines];
     bodyLines.push(`const _root = ${tmplId}();`);
 
     // Deduplicate DOM traversal path variables using hydration-safe child/sibling helpers
@@ -1035,6 +1150,10 @@ export function generateDomCode(options: DomCodegenOptions): DomCodegenOutput {
     out.append(`  return (${rootBody})();\n}\n`);
   }
 
+  if (dev && filename) {
+    out.append(`${componentName}.__seaSource = ${JSON.stringify(filename)};\n`);
+  }
+
   const code = out.toString();
   const map: RawSourceMap | null = sourceMaps
     ? buildAccurateSourceMap(filename, source, `${componentName}.mjs`, code)
@@ -1050,7 +1169,7 @@ function emitStaticHtml(
 ): void {
   for (const node of nodes) {
     if (node.kind === 'text') {
-      parts.push(escapeHtml(node.value));
+      parts.push(escapeHtml(normalizeHtmlEntities(node.value)));
     } else if (node.kind === 'comment') {
       parts.push(`<!--${node.value}-->`);
     } else if (node.kind === 'element') {
@@ -1063,7 +1182,7 @@ function emitStaticHtml(
               prop.name.toLowerCase().startsWith('aria-') ? `${prop.name}="true"` : prop.name
             );
           } else if (typeof prop.value === 'string') {
-            attrs.push(`${prop.name}="${escapeAttr(prop.value)}"`);
+            attrs.push(`${prop.name}="${escapeAttr(normalizeHtmlEntities(prop.value))}"`);
           }
         } else if (prop.kind === 'slot-target') {
           attrs.push(`slot="${escapeAttr(prop.slotName)}"`);

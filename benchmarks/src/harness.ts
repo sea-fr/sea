@@ -36,7 +36,7 @@ export interface BenchmarkOptions {
 
 export interface BenchmarkMetric {
   name: string;
-  category: 'DOM' | 'Reactivity' | 'SSR' | 'Compiler' | 'Router' | 'Bundle';
+  category: 'DOM' | 'Reactivity' | 'SSR' | 'Compiler' | 'Router' | 'Bundle' | 'HTTP';
   samplesMs: number[];
   meanMs: number;
   medianMs: number;

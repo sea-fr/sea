@@ -1,0 +1,23 @@
+<script lang="ts">
+  import { Link } from '@sea-fr/router';
+
+  const appName = 'fullstack-auth-db';
+</script>
+
+<template>
+  <div class="min-h-screen bg-slate-950 text-slate-100">
+    <header
+      class="border-b border-slate-800 px-6 py-4 flex items-center justify-between max-w-4xl mx-auto"
+    >
+      <Link to="/" class="font-bold text-cyan-400">{appName}</Link>
+      <nav class="flex items-center gap-4 text-sm text-slate-300">
+        <Link to="/">Home</Link>
+        <Link to="/dashboard">Dashboard</Link>
+        <Link to="/login">Sign In</Link>
+      </nav>
+    </header>
+    <main class="max-w-4xl mx-auto px-6 py-8">
+      <slot />
+    </main>
+  </div>
+</template>

@@ -621,9 +621,11 @@ export function awaitBlock<T>(
 
     const hydrateMarker = initialHydrateStart;
     initialHydrateStart = null;
+    const hydrateData = hydrateMarker ? (hydrateMarker as Comment).data : '';
     const isSyncHydrate =
       hydrateMarker !== null &&
-      !(hydrateMarker as Comment).data.startsWith('sea-defer:');
+      !hydrateData.startsWith('sea-defer:') &&
+      !hydrateData.startsWith('sea-defer-done:');
 
     if (prevOwner) {
       if (hasBlockOutros(prevOwner)) {
@@ -692,7 +694,15 @@ export function awaitBlock<T>(
         return;
       }
 
-      renderBranch(callbacks.pending);
+      if (
+        initialHydrateStart &&
+        (initialHydrateStart as Comment).data.startsWith('sea-defer-done:')
+      ) {
+        // Server already streamed settled content into the DOM; keep it intact until client promise settles
+        initialHydrateStart = null;
+      } else {
+        renderBranch(callbacks.pending);
+      }
 
       Promise.resolve(val).then(
         (resolved) => {

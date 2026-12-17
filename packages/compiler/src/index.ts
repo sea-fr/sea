@@ -1,6 +1,7 @@
 export { compile } from './compile';
 export { parseSfc, LineMap } from './sfc';
 export { parseTemplate } from './template-parser';
+export { detectHtml5ParserInvariants } from './html-invariants';
 export { analyzeScript, rewriteTemplateExpression } from './script-analyzer';
 export { scopeCss, minifyCss, computeScopeId, scopeAttributeName } from './css-scoper';
 export { optimizeAndAnalyzeTemplate } from './optimizer';
@@ -26,6 +27,7 @@ export {
 
 export type {
   CompileOptions,
+  WhitespaceMode,
   CompileResult,
   RawSourceMap,
   ParsedSfc,

@@ -230,4 +230,191 @@ describe('Compiler + DOM runtime: SVG namespace inheritance & external reactive(
     app.unmount();
     host.remove();
   });
+
+  it('normalizes text nodes around {@const} directives in {#each} and elements so setAttr/listeners target elements 1:1 without crash', () => {
+    const source = `
+<script lang="ts">
+  let items = state([{ id: 1, name: 'First' }, { id: 2, name: 'Second' }]);
+  let activeId = state(2);
+</script>
+<template>
+  <div class="container">
+    {#each items as item (item.id)}
+      {@const isActive = item.id === activeId}
+      <button
+        class="item-btn"
+        class:active={isActive}
+        data-id={item.id}
+        aria-selected={isActive}
+        on:click={() => { activeId = item.id; }}
+      >
+        <span>{item.name}</span>
+      </button>
+    {/each}
+  </div>
+</template>
+`;
+    const Comp = instantiateSfc(source, 'EachConstRuntime.sea');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const app = mount(Comp, host);
+
+    const buttons = host.querySelectorAll('button');
+    expect(buttons.length).toBe(2);
+
+    const btn1 = buttons[0]!;
+    const btn2 = buttons[1]!;
+
+    expect(btn1.getAttribute('class')).toBe('item-btn');
+    expect(btn1.getAttribute('data-id')).toBe('1');
+    expect(btn1.getAttribute('aria-selected')).toBe('false');
+
+    expect(btn2.getAttribute('class')).toContain('item-btn');
+    expect(btn2.getAttribute('class')).toContain('active');
+    expect(btn2.getAttribute('data-id')).toBe('2');
+    expect(btn2.getAttribute('aria-selected')).toBe('true');
+
+    // Click btn1 to trigger reactive updates on both buttons
+    btn1.click();
+    flushSync();
+
+    expect(btn1.getAttribute('class')).toContain('active');
+    expect(btn1.getAttribute('aria-selected')).toBe('true');
+    expect(btn2.getAttribute('class')).toBe('item-btn');
+    expect(btn2.getAttribute('aria-selected')).toBe('false');
+
+    app.unmount();
+    host.remove();
+  });
+
+  it('handles multiple {@const} tags surrounded by whitespace at element root without off-by-one DOM traversal', () => {
+    const source = `
+<script lang="ts">
+  let count = state(5);
+</script>
+<template>
+  <div class="box">
+    {@const doubled = count * 2}
+    {@const label = 'Total: ' + doubled}
+    <p class="summary" title={label}>{label}</p>
+    <button on:click={() => { count = 10; }}>Update</button>
+  </div>
+</template>
+`;
+    const Comp = instantiateSfc(source, 'MultipleConstRuntime.sea');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const app = mount(Comp, host);
+
+    const p = host.querySelector('p')!;
+    expect(p).not.toBeNull();
+    expect(p.getAttribute('class')).toBe('summary');
+    expect(p.getAttribute('title')).toBe('Total: 10');
+    expect(p.textContent).toBe('Total: 10');
+
+    const btn = host.querySelector('button')!;
+    btn.click();
+    flushSync();
+
+    expect(p.getAttribute('title')).toBe('Total: 20');
+    expect(p.textContent).toBe('Total: 20');
+
+    app.unmount();
+    host.remove();
+  });
+
+  it('trims template indentation whitespace inside <pre> around directives/expressions and collapses layout whitespace at runtime', () => {
+    const source = `
+<script lang="ts">
+  let lines = state(['alpha', 'beta']);
+  let title = state('Code');
+</script>
+<template whitespace="collapse">
+  <section class="panel">
+    <h2>
+      {title}
+      Block
+    </h2>
+    <pre class="code-out">
+      {@const prefix = '> '}
+      {#each lines as line}
+        {prefix}{line}{'\\n'}
+      {/each}
+    </pre>
+    <pre class="inline-space">{title}  {lines[0]}</pre>
+    <button on:click={() => { lines = ['one', 'two', 'three']; }}>Update</button>
+  </section>
+</template>
+`;
+    const Comp = instantiateSfc(source, 'PreWhitespaceRuntime.sea');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const app = mount(Comp, host);
+
+    expect(host.querySelector('h2')?.textContent).toBe('Code Block');
+    expect(host.querySelector('.code-out')?.textContent).toBe('> alpha\n> beta\n');
+    expect(host.querySelector('.inline-space')?.textContent).toBe('Code  alpha');
+
+    host.querySelector('button')!.click();
+    flushSync();
+    expect(host.querySelector('.code-out')?.textContent).toBe('> one\n> two\n> three\n');
+    expect(host.querySelector('.inline-space')?.textContent).toBe('Code  one');
+
+    app.unmount();
+    host.remove();
+  });
+
+  it('reactively renders and updates tuple and object destructuring in {#each} with normalized HTML entities at runtime', () => {
+    const source = `
+<script lang="ts">
+  let entries = state<[string, number][]>([['apples', 3], ['bananas', 5]]);
+  let users = state([{ id: 'u1', details: { name: 'Ada', tier: 'gold' } }]);
+</script>
+<template>
+  <div class="shop">
+    <p class="tagline">Fresh &amp; Organic &copy; 2026 &mdash; &lt;Best Quality&gt;</p>
+    <ul class="entries">
+      {#each entries as [item, count], idx (item)}
+        <li data-item={item}>{idx + 1}. {item}: {count * 2}</li>
+      {/each}
+    </ul>
+    <div class="user-card">
+      {#each users as { id, details: { name, tier = 'free' } } (id)}
+        <span class="user-name">{name}</span>
+        <span class="user-tier">{tier}</span>
+      {/each}
+    </div>
+    <button on:click={() => {
+      entries = [['cherries', 8], ['dates', 12]];
+      users = [{ id: 'u1', details: { name: 'Grace', tier: 'platinum' } }];
+    }}>Change</button>
+  </div>
+</template>
+`;
+    const Comp = instantiateSfc(source, 'DestructureRuntime.sea');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const app = mount(Comp, host);
+
+    expect(host.querySelector('.tagline')?.textContent).toBe('Fresh & Organic © 2026 — <Best Quality>');
+    const lis = host.querySelectorAll('.entries li');
+    expect(lis.length).toBe(2);
+    expect(lis[0]!.textContent).toBe('1. apples: 6');
+    expect(lis[1]!.textContent).toBe('2. bananas: 10');
+    expect(host.querySelector('.user-name')?.textContent).toBe('Ada');
+    expect(host.querySelector('.user-tier')?.textContent).toBe('gold');
+
+    host.querySelector('button')!.click();
+    flushSync();
+
+    const updatedLis = host.querySelectorAll('.entries li');
+    expect(updatedLis.length).toBe(2);
+    expect(updatedLis[0]!.textContent).toBe('1. cherries: 16');
+    expect(updatedLis[1]!.textContent).toBe('2. dates: 24');
+    expect(host.querySelector('.user-name')?.textContent).toBe('Grace');
+    expect(host.querySelector('.user-tier')?.textContent).toBe('platinum');
+
+    app.unmount();
+    host.remove();
+  });
 });

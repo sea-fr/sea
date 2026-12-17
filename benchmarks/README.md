@@ -19,7 +19,9 @@ node --import tsx/esm benchmarks/runner.ts reactivity
 node --import tsx/esm benchmarks/runner.ts dom
 node --import tsx/esm benchmarks/runner.ts ssr
 node --import tsx/esm benchmarks/runner.ts compiler
+node --import tsx/esm benchmarks/runner.ts router
 node --import tsx/esm benchmarks/runner.ts bundle
+node --import tsx/esm benchmarks/runner.ts http
 ```
 
 ### CLI Command
@@ -68,7 +70,15 @@ Located in `benchmarks/src/compiler-benchmarks.ts`:
 - **Medium Component Compile:** 500 full compilations (`TodoApp.sea`).
 - **Large Dashboard SFC:** 200 full compilations (`Dashboard.sea` with complex layout, filters, and reactive derives).
 
-### E. Bundle Size & Tree-Shaking Audit
+### E. Real HTTP Server Load & Latency
+Located in `benchmarks/src/http-benchmarks.ts`:
+- **JSON Baseline (`/api/ping`):** Measures baseline Node.js HTTP overhead with keep-alive connections.
+- **SSR Simple Document (`/ssr/simple`):** Measures end-to-end HTML document generation and transmission over TCP sockets.
+- **SSR Complex Catalog (`/ssr/complex`):** Measures high-concurrency throughput under heavy SSR workload (100-item table with fine-grained each loops, dynamic class attributes, and conditional badges).
+- **SSR Streaming Chunked (`/ssr/stream`):** Measures chunked transfer streaming throughput via `renderDocumentToReadableStream`.
+- Reports operations/sec, p50, p95, and p99 latency percentiles across concurrent worker pools.
+
+### F. Bundle Size & Tree-Shaking Audit
 Located in `benchmarks/src/bundle-size-benchmarks.ts`:
 - Audits raw bytes, minified bytes, gzip bytes, and brotli bytes for all `@sea/*` workspace packages and a real standalone "Hello World" application bundle built with `esbuild`.
 

@@ -1,9 +1,10 @@
 import { Readable, Writable } from 'node:stream';
 import { createSeaLanguageService, SEMANTIC_LEGEND, SeaLanguageService } from './service';
-import type {
-  Diagnostic,
-  InitializeResult,
-  ServerCapabilities,
+import {
+  CodeActionKind,
+  type Diagnostic,
+  type InitializeResult,
+  type ServerCapabilities,
 } from './types';
 
 export interface JsonRpcMessage {
@@ -135,6 +136,10 @@ export class SeaLanguageServer {
             definitionProvider: true,
             documentSymbolProvider: true,
             documentFormattingProvider: true,
+            codeActionProvider: {
+              codeActionKinds: [CodeActionKind.QuickFix, CodeActionKind.SourceFixAll],
+              resolveProvider: false,
+            },
             semanticTokensProvider: {
               legend: SEMANTIC_LEGEND,
               full: true,
@@ -271,6 +276,17 @@ export class SeaLanguageServer {
           }
           const location = this.service.getDefinition(textDocument.uri, position);
           this.sendResponse(id, location);
+          break;
+        }
+
+        case 'textDocument/codeAction': {
+          const { textDocument, range, context } = params;
+          if (!textDocument || !range) {
+            this.sendResponse(id, []);
+            return;
+          }
+          const actions = this.service.getCodeActions(textDocument.uri, range, context);
+          this.sendResponse(id, actions);
           break;
         }
 

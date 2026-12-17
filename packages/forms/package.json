@@ -1,0 +1,70 @@
+{
+  "name": "@sea/forms",
+  "version": "1.0.0-rc.1",
+  "description": "Reactive form management and Zod/Standard Schema validation integrated with @sea/kit server actions.",
+  "license": "MIT",
+  "author": "Sea Framework Authors",
+  "homepage": "https://github.com/sea-fr/sea/tree/main/packages/forms#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sea-fr/sea.git",
+    "directory": "packages/forms"
+  },
+  "bugs": {
+    "url": "https://github.com/sea-fr/sea/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "keywords": [
+    "sea",
+    "forms",
+    "zod",
+    "validation",
+    "standard-schema",
+    "reactive",
+    "seakit"
+  ],
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "seaPlatform": "neutral",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@sea/dom": "1.0.0-rc.1",
+    "@sea/reactivity": "1.0.0-rc.1",
+    "@sea/shared": "1.0.0-rc.1"
+  },
+  "peerDependencies": {
+    "@sea/router": "1.0.0-rc.1",
+    "zod": "^3.24.0 || ^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@sea/router": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

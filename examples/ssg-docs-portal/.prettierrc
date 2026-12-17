@@ -1,0 +1,7 @@
+{
+  "plugins": ["@sea-fr/prettier-plugin-sea"],
+  "semi": true,
+  "singleQuote": true,
+  "tabWidth": 2,
+  "trailingComma": "es5"
+}
