@@ -180,6 +180,9 @@ describe('Public Repository Sync & Release Publishing', () => {
     const syncedPkg = JSON.parse(fs.readFileSync(path.join(tmpOut, 'package.json'), 'utf8'));
     expect(syncedPkg.name).toBe('sea-framework');
     expect(syncedPkg.scripts['publish:npm:staging']).toBeDefined();
+    expect(syncedPkg.scripts['check']).toBe('node packages/cli/dist/bin.mjs check examples/');
+    expect(syncedPkg.scripts['build']).toBe('node scripts/build-all.mjs');
+    expect(syncedPkg.scripts['test:e2e']).toBeDefined();
     expect(syncedPkg.scripts['publish:github']).toBeDefined();
     expect(syncedPkg.scripts['publish:public']).toBeDefined();
     expect(syncedPkg.scripts['publish:public:dry-run']).toBeDefined();
