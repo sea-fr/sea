@@ -1,0 +1,144 @@
+<script lang="ts">
+  import { createForm } from '@sea-fr/forms';
+  import { useLoaderData } from '@sea-fr/router';
+  import { createAppI18n } from '../lib/i18n';
+  import { projectSchema } from '../lib/schemas';
+  import type { PageData } from './$types';
+
+  const data = derive(() => useLoaderData<PageData>());
+  const i18n = createAppI18n(useLoaderData<PageData>()?.locale ?? 'en');
+
+  effect(() => {
+    const nextLocale = data.locale;
+    if (nextLocale && nextLocale !== i18n.locale()) {
+      void i18n.setLocale(nextLocale, { navigate: false, persist: false });
+    }
+  });
+
+  const projectForm = createForm({
+    schema: projectSchema,
+    initialValues: {
+      title: '',
+      client: '',
+      budgetUsd: '2500',
+    },
+    validateOn: 'blur',
+    resetOnSuccess: true,
+    action: '?/create',
+  });
+
+  const titleField = projectForm.field<string>('title');
+  const clientField = projectForm.field<string>('client');
+  const budgetField = projectForm.field<string>('budgetUsd');
+</script>
+
+<template>
+  <section class="space-y-8">
+    <div class="space-y-2">
+      <p class="text-xs font-mono text-cyan-400">{i18n.t('hero.badge')}</p>
+      <h1 class="text-3xl font-bold text-white">{i18n.t('hero.title')}</h1>
+      <p class="text-sm text-slate-300 max-w-2xl">{i18n.t('hero.subtitle')}</p>
+    </div>
+
+    <div class="grid gap-6 md:grid-cols-2">
+      <form
+        method="post"
+        action="?/create"
+        use:projectForm.enhance
+        class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4"
+      >
+        <h2 class="text-lg font-semibold text-white">
+          {i18n.t('form.heading')}
+        </h2>
+
+        <div class="space-y-1">
+          <label class="block text-xs text-slate-300" for="project-title">
+            {i18n.t('form.titleLabel')}
+          </label>
+          <input
+            id="project-title"
+            name="title"
+            use:titleField.input
+            placeholder={i18n.t('form.titlePlaceholder')}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          />
+          {#if titleField.error()}
+            <p class="text-xs text-red-400">{titleField.error()}</p>
+          {/if}
+        </div>
+
+        <div class="space-y-1">
+          <label class="block text-xs text-slate-300" for="project-client">
+            {i18n.t('form.clientLabel')}
+          </label>
+          <input
+            id="project-client"
+            name="client"
+            use:clientField.input
+            placeholder={i18n.t('form.clientPlaceholder')}
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          />
+          {#if clientField.error()}
+            <p class="text-xs text-red-400">{clientField.error()}</p>
+          {/if}
+        </div>
+
+        <div class="space-y-1">
+          <label class="block text-xs text-slate-300" for="project-budget">
+            {i18n.t('form.budgetLabel')}
+          </label>
+          <input
+            id="project-budget"
+            name="budgetUsd"
+            type="number"
+            use:budgetField.input
+            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          />
+          {#if budgetField.error()}
+            <p class="text-xs text-red-400">{budgetField.error()}</p>
+          {/if}
+        </div>
+
+        {#if projectForm.formError()}
+          <p class="text-xs text-red-400">{projectForm.formError()}</p>
+        {/if}
+
+        <button
+          type="submit"
+          disabled={projectForm.isSubmitting()}
+          class="w-full rounded-lg bg-cyan-500 hover:bg-cyan-400 py-2 text-sm font-semibold text-slate-950 cursor-pointer"
+        >
+          {projectForm.isSubmitting()
+            ? i18n.t('form.saving')
+            : i18n.t('form.submit')}
+        </button>
+      </form>
+
+      <div class="space-y-3">
+        <p class="text-xs font-mono text-slate-400">
+          {i18n.t('stats.count', { count: data.projects.length })}
+        </p>
+        <ul class="space-y-2">
+          {#each data.projects as item (item.id)}
+            <li
+              class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 flex items-center justify-between gap-4"
+            >
+              <div>
+                <p class="font-medium text-white">{item.title}</p>
+                <p class="text-xs text-slate-400">
+                  {item.client} &middot;
+                  {i18n.formatDate(item.createdAt, 'medium')}
+                </p>
+              </div>
+              <span class="font-mono text-sm text-cyan-300">
+                {i18n.formatCurrency(item.budgetUsd, 'USD')}
+              </span>
+            </li>
+          {:else}
+            <li class="text-sm text-slate-400">{i18n.t('stats.empty')}</li>
+          {/each}
+        </ul>
+      </div>
+    </div>
+  </section>
+</template>

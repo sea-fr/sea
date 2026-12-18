@@ -1,0 +1,75 @@
+<script lang="ts">
+  import { createForm } from '@sea-fr/forms';
+  import { loginSchema } from '../lib/schemas';
+
+  const loginForm = createForm({
+    schema: loginSchema,
+    initialValues: {
+      email: 'admin@sea.dev',
+      password: '',
+    },
+    validateOn: 'blur',
+    action: '?/login',
+  });
+
+  const emailField = loginForm.field<string>('email');
+  const passwordField = loginForm.field<string>('password');
+</script>
+
+<template>
+  <form
+    method="post"
+    action="?/login"
+    use:loginForm.enhance
+    class="max-w-md rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4"
+  >
+    <h1 class="text-xl font-bold text-white">Operator Sign In</h1>
+    <p class="text-xs text-slate-400">
+      Demo account: admin@sea.dev / sea-prod-demo-123
+    </p>
+
+    <div class="space-y-1">
+      <label class="block text-xs text-slate-300" for="login-email">
+        Email
+      </label>
+      <input
+        id="login-email"
+        name="email"
+        type="email"
+        use:emailField.input
+        class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+      />
+      {#if emailField.error()}
+        <p class="text-xs text-red-400">{emailField.error()}</p>
+      {/if}
+    </div>
+
+    <div class="space-y-1">
+      <label class="block text-xs text-slate-300" for="login-password">
+        Password
+      </label>
+      <input
+        id="login-password"
+        name="password"
+        type="password"
+        use:passwordField.input
+        class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+      />
+      {#if passwordField.error()}
+        <p class="text-xs text-red-400">{passwordField.error()}</p>
+      {/if}
+    </div>
+
+    {#if loginForm.formError()}
+      <p class="text-xs text-red-400">{loginForm.formError()}</p>
+    {/if}
+
+    <button
+      type="submit"
+      disabled={loginForm.isSubmitting()}
+      class="w-full rounded-lg bg-cyan-500 hover:bg-cyan-400 py-2 text-sm font-semibold text-slate-950 cursor-pointer"
+    >
+      Sign In
+    </button>
+  </form>
+</template>
