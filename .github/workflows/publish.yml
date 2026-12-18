@@ -87,11 +87,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Verify live publish runs in public repository (sea-fr/sea)
+        if: inputs.dry_run != true
+        env:
+          EXPECTED_PUBLIC_REPO: ${{ vars.PUBLIC_REPO_SLUG || 'sea-fr/sea' }}
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$EXPECTED_PUBLIC_REPO" ]; then
+            echo "Error: Live publishing (npm, GitHub Packages, Releases, VS Code) must run from the public repository ($EXPECTED_PUBLIC_REPO), not $GITHUB_REPOSITORY."
+            echo "Sync changes via .github/workflows/sync-public.yml first, then run Publish Packages & Release inside $EXPECTED_PUBLIC_REPO (or run with dry_run=true here)."
+            exit 1
+          fi
+
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '22'
-          registry-url: 'https://registry.npmjs.org'
           cache: npm
 
       - name: Install dependencies
@@ -196,6 +206,7 @@ jobs:
           (github.event_name == 'workflow_dispatch' && (inputs.target == 'staging-npm' || inputs.target == 'all-staging')) ||
           (startsWith(github.ref, 'refs/tags/v') && (contains(github.ref, '-staging') || contains(github.ref, '-rc') || contains(github.ref, '-next')))
         env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_OTP: ${{ inputs.npm_otp }}
           NPM_STAGING_REGISTRY: ${{ inputs.staging_registry }}

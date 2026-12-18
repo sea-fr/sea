@@ -158,14 +158,19 @@ VSCE_PAT=<token> OVSX_PAT=<token> npm run publish:vscode
 
 ## 7. GitHub Actions Secrets Reference
 
-Never commit credentials to git. Configure these repository/organization secrets:
+Never commit credentials to git. Configure secrets in the repository where each workflow runs:
 
-- `NPM_TOKEN` — Optional when **npm Trusted Publishing (OIDC)** is configured on npmjs.org for `sea-fr/sea` (`.github/workflows/publish.yml`). With **npm Staged Publishing** (`staged_publish: true`, default), CI runs `npm stage publish` so even a standard read/write Granular Access Token **without** Bypass 2FA can upload packages cleanly without `EOTP`; for direct publishing (`staged_publish: false`), enable OIDC, check **Bypass two-factor authentication (2FA)**, or pass `npm_otp`.
-- `GH_PAT` (or `PUBLIC_REPO_TOKEN`) — Fine-grained PAT (Resource owner `sea-fr`) with `Contents: Read and write` + `Workflows: Read and write` on `sea-fr/sea` (or Classic PAT with `repo` + `workflow`), required by `.github/workflows/sync-public.yml`
-- `PUBLIC_REPO_URL` — Optional HTTPS clone URL override for the public target repo (defaults to `https://github.com/sea-fr/sea.git`)
-- `GITHUB_TOKEN` — Built-in GitHub Actions token (or PAT with `repo` + `write:packages` locally)
+### Public Repository (`sea-fr/sea` — `.github/workflows/publish.yml`, `.github/workflows/two-way-sync.yml`)
+
+- `NPM_TOKEN` — **Granular Access Token** from `npmjs.com` -> **Access Tokens** with **Read and write** permission for the `@sea-fr` organization/packages (classic automation tokens are retired). **Required for the very first publish** of new `@sea-fr/*` packages (npm OIDC Trusted Publishing cannot create brand-new unpublished packages). With **npm Staged Publishing** (`staged_publish: true`, default), CI runs `npm stage publish` so a standard Read/Write Granular Access Token **without** Bypass 2FA uploads cleanly without `EOTP`; after packages exist on `npmjs.org`, you may optionally link **npm Trusted Publishing (OIDC)** (`sea-fr/sea`, `.github/workflows/publish.yml`) per package and remove `NPM_TOKEN`.
+- `GITHUB_TOKEN` — Built-in GitHub Actions token (already provided automatically on `sea-fr/sea` for GitHub Packages & Releases)
+- `VSCE_PAT` — Azure DevOps PAT (`Marketplace -> Manage`) for `sea-fr.sea-vscode`
+- `OVSX_PAT` — Open VSX PAT for publishing `sea-fr.sea-vscode` to `open-vsx.org`
 - `PRIVATE_REPO_TOKEN` — GitHub PAT with `Contents: Read and write`, `Pull requests: Read and write`, and `Workflows: Read and write` (or Classic PAT `repo` + `workflow`) for pushing 2-way sync branches & opening PRs in the private monorepo
 - `PRIVATE_REPO` — Private target repo slug (`owner/private-repo`)
 - `PRIVATE_REPO_URL` — HTTPS clone URL of the private target repo
-- `VSCE_PAT` — Azure DevOps PAT (`Marketplace -> Manage`) for `sea-fr.sea-vscode`
-- `OVSX_PAT` — Open VSX PAT for publishing `sea-fr.sea-vscode` to `open-vsx.org`
+
+### Private Monorepo (`.github/workflows/sync-public.yml`)
+
+- `GH_PAT` (or `PUBLIC_REPO_TOKEN`) — Fine-grained PAT (Resource owner `sea-fr`) with `Contents: Read and write` + `Workflows: Read and write` on `sea-fr/sea` (or Classic PAT with `repo` + `workflow`), required by `.github/workflows/sync-public.yml`
+- `PUBLIC_REPO_URL` — Optional HTTPS clone URL override for the public target repo (defaults to `https://github.com/sea-fr/sea.git`)

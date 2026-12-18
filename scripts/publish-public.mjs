@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyChangesetVersion } from './changeset.mjs';
-import { PACKAGE_ORDER, withTempNpmrc } from './prepare-publish.mjs';
+import { PACKAGE_ORDER, sanitizeNpmToken, verifyNpmAuth } from './prepare-publish.mjs';
 import {
   GITHUB_OWNER,
   GITHUB_PACKAGES_REGISTRY,
@@ -150,26 +150,7 @@ export function parsePublicPublishArgs(argv) {
 }
 
 function hasNpmAuth(registry, token) {
-  if (token) return true;
-  if (
-    process.env.GITHUB_ACTIONS === 'true' &&
-    process.env.ACTIONS_ID_TOKEN_REQUEST_URL &&
-    registry.replace(/\/+$/, '') === 'https://registry.npmjs.org'
-  ) {
-    return true;
-  }
-  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  try {
-    withTempNpmrc({ registry, token: '' }, (env) => {
-      execFileSync(npmCmd, ['whoami', '--registry', registry], {
-        env,
-        stdio: ['ignore', 'ignore', 'ignore'],
-      });
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  return verifyNpmAuth({ registry, token }).ok;
 }
 
 export async function publishFromPublicRepo(rawOpts = {}) {
@@ -204,7 +185,7 @@ export async function publishFromPublicRepo(rawOpts = {}) {
     throw new Error('Nothing to publish: enable at least one target (--npm, --github, or --vscode).');
   }
 
-  const npmToken = String(process.env.NPM_TOKEN || process.env.NODE_AUTH_TOKEN || '').trim();
+  const npmToken = sanitizeNpmToken(process.env.NPM_TOKEN || process.env.NODE_AUTH_TOKEN || '');
   const githubToken = String(
     process.env.GITHUB_TOKEN || process.env.GH_PAT || process.env.GH_TOKEN || ''
   ).trim();

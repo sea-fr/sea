@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyChangesetVersion } from './changeset.mjs';
-import { runPreparePublish, withTempNpmrc } from './prepare-publish.mjs';
+import { runPreparePublish, sanitizeNpmToken, verifyNpmAuth } from './prepare-publish.mjs';
 
 export const DEFAULT_NPM_SCOPE = '@sea-fr';
 
@@ -105,26 +105,7 @@ export function parseNpmArgs(argv) {
 }
 
 function hasNpmSession(registry, token) {
-  if (token) return true;
-  if (
-    process.env.GITHUB_ACTIONS === 'true' &&
-    process.env.ACTIONS_ID_TOKEN_REQUEST_URL &&
-    registry.replace(/\/+$/, '') === 'https://registry.npmjs.org'
-  ) {
-    return true;
-  }
-  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  try {
-    withTempNpmrc({ registry, token: '' }, (env) => {
-      execFileSync(npmCmd, ['whoami', '--registry', registry], {
-        env,
-        stdio: ['ignore', 'ignore', 'ignore'],
-      });
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  return verifyNpmAuth({ registry, token }).ok;
 }
 
 export function publishToNpm(rawOpts = {}) {
@@ -153,7 +134,7 @@ export function publishToNpm(rawOpts = {}) {
     });
   }
 
-  const token = String(process.env.NPM_TOKEN || process.env.NODE_AUTH_TOKEN || '').trim();
+  const token = sanitizeNpmToken(process.env.NPM_TOKEN || process.env.NODE_AUTH_TOKEN || '');
 
   console.log(
     `[publish-npm] Target mode=${opts.mode} | scope=${opts.scope || '@sea'} | registry=${opts.registry} | tag=${opts.tag}` +

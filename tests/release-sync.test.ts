@@ -31,9 +31,11 @@ import {
   isPackageVersionPublished,
   PACKAGE_ORDER,
   parseArgs as parsePrepareArgs,
+  sanitizeNpmToken,
   stagePackages,
   supportsNpmStagedPublish,
   transformPackageName,
+  verifyNpmAuth,
   withTempNpmrc,
 } from '../scripts/prepare-publish.mjs';
 import {
@@ -1507,8 +1509,17 @@ describe('Public Repository Sync & Release Publishing', () => {
       })
     ).toEqual(['publish', '--access', 'public', '--tag', 'latest', '--registry', 'https://npm.pkg.github.com']);
 
+    expect(workflowYaml).not.toContain("registry-url: 'https://registry.npmjs.org'");
+    expect(workflowYaml).toContain('EXPECTED_PUBLIC_REPO');
+    expect(workflowYaml).toContain("vars.PUBLIC_REPO_SLUG || 'sea-fr/sea'");
+
+    expect(sanitizeNpmToken('  "npm_abc123" \n')).toBe('npm_abc123');
+    expect(sanitizeNpmToken(" 'npm_xyz' ")).toBe('npm_xyz');
+
     const prevOidcUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
     const prevNodeAuth = process.env.NODE_AUTH_TOKEN;
+    const prevUserCfg = process.env.NPM_CONFIG_USERCONFIG;
+    const prevGhActions = process.env.GITHUB_ACTIONS;
     process.env.ACTIONS_ID_TOKEN_REQUEST_URL = 'https://token.actions.githubusercontent.com/test';
     process.env.NODE_AUTH_TOKEN = '';
     try {
@@ -1522,11 +1533,61 @@ describe('Public Repository Sync & Release Publishing', () => {
       expect(oidcNpmrc.content).toContain('registry=https://registry.npmjs.org');
       expect(oidcNpmrc.content).not.toContain('_authToken=');
       expect(oidcNpmrc.nodeAuthToken).toBeUndefined();
+
+      const brokenDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-broken-npmrc-'));
+      tempDirs.push(brokenDir);
+      const brokenNpmrc = path.join(brokenDir, '.npmrc');
+      fs.writeFileSync(brokenNpmrc, '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n', 'utf8');
+      delete process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+      process.env.NPM_CONFIG_USERCONFIG = brokenNpmrc;
+      const isolated = withTempNpmrc(
+        { registry: 'https://registry.npmjs.org', token: '' },
+        (env: NodeJS.ProcessEnv) => ({
+          userConfig: env.NPM_CONFIG_USERCONFIG,
+          content: fs.readFileSync(env.NPM_CONFIG_USERCONFIG!, 'utf8'),
+        })
+      );
+      expect(isolated.userConfig).not.toBe(brokenNpmrc);
+      expect(isolated.content).not.toContain('${NODE_AUTH_TOKEN}');
+
+      const validAuth = verifyNpmAuth(
+        { registry: 'https://registry.npmjs.org', token: '"npm_valid_token"' },
+        ((_cmd: string, args: string[], opts?: Record<string, any>) => {
+          expect(args).toContain('whoami');
+          const rc = fs.readFileSync(opts!.env.NPM_CONFIG_USERCONFIG, 'utf8');
+          expect(rc).toContain('_authToken=npm_valid_token');
+          return 'sea-publisher\n';
+        }) as unknown as typeof execFileSync
+      );
+      expect(validAuth).toEqual({ ok: true, mode: 'token', username: 'sea-publisher' });
+
+      expect(() =>
+        verifyNpmAuth(
+          { registry: 'https://registry.npmjs.org', token: 'npm_expired' },
+          (() => {
+            const err = new Error('Command failed') as Error & { stderr?: string };
+            err.stderr = 'npm error code E401\nUnable to authenticate';
+            throw err;
+          }) as unknown as typeof execFileSync
+        )
+      ).toThrow(/NPM_TOKEN authentication failed.*E401/);
+
+      process.env.GITHUB_ACTIONS = 'true';
+      process.env.ACTIONS_ID_TOKEN_REQUEST_URL = 'https://token.actions.githubusercontent.com/test';
+      expect(
+        verifyNpmAuth({ registry: 'https://registry.npmjs.org', token: '' }, (() => {
+          throw new Error('whoami should not run under OIDC');
+        }) as unknown as typeof execFileSync)
+      ).toEqual({ ok: true, mode: 'oidc-trusted-publisher', username: '' });
     } finally {
       if (prevOidcUrl === undefined) delete process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
       else process.env.ACTIONS_ID_TOKEN_REQUEST_URL = prevOidcUrl;
       if (prevNodeAuth === undefined) delete process.env.NODE_AUTH_TOKEN;
       else process.env.NODE_AUTH_TOKEN = prevNodeAuth;
+      if (prevUserCfg === undefined) delete process.env.NPM_CONFIG_USERCONFIG;
+      else process.env.NPM_CONFIG_USERCONFIG = prevUserCfg;
+      if (prevGhActions === undefined) delete process.env.GITHUB_ACTIONS;
+      else process.env.GITHUB_ACTIONS = prevGhActions;
     }
   });
 });

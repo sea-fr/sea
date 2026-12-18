@@ -406,14 +406,39 @@ export function stagePackages(packages, options = {}) {
   };
 }
 
-export function withTempNpmrc({ registry, token }, fn) {
-  const resolvedRegistry = registry || 'https://registry.npmjs.org';
-  const useOidcSession =
-    !token &&
-    Boolean(process.env.ACTIONS_ID_TOKEN_REQUEST_URL) &&
-    resolvedRegistry.replace(/\/+$/, '') === 'https://registry.npmjs.org';
+export function sanitizeNpmToken(rawToken) {
+  let token = String(rawToken || '').trim();
+  if (!token) return '';
+  if (
+    (token.startsWith('"') && token.endsWith('"')) ||
+    (token.startsWith("'") && token.endsWith("'"))
+  ) {
+    token = token.slice(1, -1).trim();
+  }
+  return token;
+}
 
-  if (!token && !useOidcSession) {
+function hasBrokenSetupNodeNpmrc(env = process.env) {
+  const userConfig = env.NPM_CONFIG_USERCONFIG || env.npm_config_userconfig || '';
+  if (!userConfig || !fs.existsSync(userConfig)) return false;
+  try {
+    const content = fs.readFileSync(userConfig, 'utf8');
+    return content.includes('${NODE_AUTH_TOKEN}') && !env.NODE_AUTH_TOKEN;
+  } catch {
+    return false;
+  }
+}
+
+export function withTempNpmrc({ registry, token }, fn) {
+  const resolvedRegistry = (registry || 'https://registry.npmjs.org').replace(/\/+$/, '');
+  const cleanToken = sanitizeNpmToken(token);
+  const useOidcSession =
+    !cleanToken &&
+    Boolean(process.env.ACTIONS_ID_TOKEN_REQUEST_URL) &&
+    resolvedRegistry === 'https://registry.npmjs.org';
+  const brokenSetupNodeConfig = !cleanToken && hasBrokenSetupNodeNpmrc(process.env);
+
+  if (!cleanToken && !useOidcSession && !brokenSetupNodeConfig) {
     return fn(process.env);
   }
 
@@ -422,8 +447,8 @@ export function withTempNpmrc({ registry, token }, fn) {
   const npmrcDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-npmrc-'));
   const npmrcPath = path.join(npmrcDir, '.npmrc');
   const lines = [`registry=${resolvedRegistry}`];
-  if (token) {
-    lines.push(`//${hostAndPath}/:_authToken=${token}`);
+  if (cleanToken) {
+    lines.push(`//${hostAndPath}/:_authToken=${cleanToken}`);
   }
   lines.push('');
   fs.writeFileSync(npmrcPath, lines.join('\n'), { mode: 0o600 });
@@ -433,15 +458,91 @@ export function withTempNpmrc({ registry, token }, fn) {
     NPM_CONFIG_USERCONFIG: npmrcPath,
     npm_config_userconfig: npmrcPath,
   };
-  if (useOidcSession) {
-    delete env.NODE_AUTH_TOKEN;
-    delete env.NPM_TOKEN;
-  }
+  delete env.NODE_AUTH_TOKEN;
+  delete env.NPM_TOKEN;
+  delete env.npm_config__authtoken;
+  delete env.NPM_CONFIG__AUTHTOKEN;
+  delete env.npm_config_token;
+  delete env.NPM_CONFIG_TOKEN;
 
   try {
     return fn(env);
   } finally {
     fs.rmSync(npmrcDir, { recursive: true, force: true });
+  }
+}
+
+export function verifyNpmAuth(
+  { registry = 'https://registry.npmjs.org', token = '' } = {},
+  execFn = execFileSync
+) {
+  const resolvedRegistry = (registry || 'https://registry.npmjs.org').replace(/\/+$/, '');
+  const cleanToken = sanitizeNpmToken(token);
+  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+
+  if (cleanToken) {
+    try {
+      const out = withTempNpmrc({ registry: resolvedRegistry, token: cleanToken }, (env) =>
+        execFn(npmCmd, ['whoami', '--registry', resolvedRegistry], {
+          env,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      );
+      return {
+        ok: true,
+        mode: 'token',
+        username: String(out || '').trim(),
+      };
+    } catch (err) {
+      const detail =
+        err && typeof err === 'object' && 'stderr' in err && err.stderr
+          ? String(err.stderr).trim()
+          : err instanceof Error
+            ? err.message
+            : String(err);
+      throw new Error(
+        `[prepare-publish] NPM_TOKEN authentication failed for ${resolvedRegistry} (\`npm whoami\` failed / E401).\n` +
+          `  Details: ${detail}\n` +
+          '  How to fix:\n' +
+          '    1. Classic npm automation tokens are retired — generate a fresh Granular Access Token on https://www.npmjs.com -> Access Tokens with "Read and write" permission on the @sea-fr scope/organization.\n' +
+          '    2. Confirm the token has not expired/been revoked, has no blocking IP restrictions, and was copied without quotes or whitespace into the GitHub Actions secret `NPM_TOKEN`.\n' +
+          '    3. Or remove `NPM_TOKEN` to use npm Trusted Publishing (OIDC) *after* all @sea-fr/* packages have been published at least once (OIDC cannot bootstrap brand-new packages).'
+      );
+    }
+  }
+
+  if (
+    process.env.GITHUB_ACTIONS === 'true' &&
+    process.env.ACTIONS_ID_TOKEN_REQUEST_URL &&
+    resolvedRegistry === 'https://registry.npmjs.org'
+  ) {
+    return {
+      ok: true,
+      mode: 'oidc-trusted-publisher',
+      username: '',
+    };
+  }
+
+  try {
+    const out = withTempNpmrc({ registry: resolvedRegistry, token: '' }, (env) =>
+      execFn(npmCmd, ['whoami', '--registry', resolvedRegistry], {
+        env,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+    );
+    return {
+      ok: true,
+      mode: 'npmrc-session',
+      username: String(out || '').trim(),
+    };
+  } catch {
+    return {
+      ok: false,
+      mode: 'none',
+      username: '',
+    };
   }
 }
 
@@ -631,12 +732,12 @@ export function runPreparePublish(opts) {
 
     if (opts.publish) {
       const targetRegistry = opts.registry || 'https://registry.npmjs.org';
-      const token = String(
+      const token = sanitizeNpmToken(
         opts.token ??
           (targetRegistry.includes('npm.pkg.github.com')
             ? process.env.GITHUB_TOKEN || process.env.GH_PAT || process.env.NODE_AUTH_TOKEN || process.env.NPM_TOKEN || ''
             : process.env.NPM_TOKEN || process.env.NODE_AUTH_TOKEN || '')
-      ).trim();
+      );
 
       const otpCode = String(opts.otp || process.env.NPM_OTP || '').trim();
       const useStagedPublish = opts.stage !== false && isOfficialNpmRegistry;
@@ -721,12 +822,21 @@ export function runPreparePublish(opts) {
               );
               continue;
             }
-            if (isOfficialNpmRegistry && !useStagedPublish && !otpCode && token) {
+            if (isOfficialNpmRegistry) {
               console.error(
-                '\n[prepare-publish] Hint: If npm returned EOTP (2FA required):\n' +
-                  '  1. Use Staged Publishing (`--stage` with npm >= 11.15.0) so CI uploads without 2FA and you approve on npmjs.com, OR\n' +
-                  '  2. On npmjs.org -> Access Tokens, create a Granular Access Token with "Bypass two-factor authentication (2FA)", OR\n' +
-                  '  3. Configure npm Trusted Publishing (OIDC) on npmjs.org for repo sea-fr/sea (workflow publish.yml) and remove NPM_TOKEN.\n'
+                '\n[prepare-publish] Troubleshooting hints for npm publish failure:\n' +
+                  (authMode === 'oidc-trusted-publisher'
+                    ? '  - If npm returned E401 (Unable to authenticate with OIDC):\n' +
+                      '      1. Brand-new packages CANNOT be published for the first time via OIDC Trusted Publishing — set a valid Granular Access Token in `NPM_TOKEN` for the initial publish.\n' +
+                      '      2. Once packages exist on npmjs.org, configure Trusted Publishers for repository `sea-fr/sea` and workflow `publish.yml` on each package.\n'
+                    : '  - If npm returned E401 (Unable to authenticate / invalid token):\n' +
+                      '      1. Ensure `NPM_TOKEN` is a valid, non-expired Granular Access Token (classic tokens are retired) with "Read and write" access to the `@sea-fr` org/packages.\n' +
+                      '      2. Confirm the `@sea-fr` npm organization exists and your npm account is a member with publish rights.\n') +
+                  (!useStagedPublish && !otpCode && token
+                    ? '  - If npm returned EOTP (2FA required):\n' +
+                      '      1. Use Staged Publishing (`--stage` with npm >= 11.15.0) so CI uploads without 2FA and you approve on npmjs.com, OR\n' +
+                      '      2. Enable "Bypass two-factor authentication (2FA)" on your Granular Access Token.\n'
+                    : '')
               );
             }
             throw err;
