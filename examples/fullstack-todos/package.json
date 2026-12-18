@@ -1,7 +1,7 @@
 {
   "name": "sea-example-fullstack-todos",
   "private": true,
-  "version": "1.0.0-rc.1",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "sea dev",
@@ -9,15 +9,15 @@
     "preview": "sea preview"
   },
   "dependencies": {
-    "@sea-fr/kit": "^1.0.0-rc.1",
-    "@sea-fr/reactivity": "^1.0.0-rc.1",
-    "@sea-fr/router": "^1.0.0-rc.1",
-    "@sea-fr/runtime": "^1.0.0-rc.1",
-    "@sea-fr/server": "^1.0.0-rc.1"
+    "@sea-fr/kit": "^2.0.0",
+    "@sea-fr/reactivity": "^2.0.0",
+    "@sea-fr/router": "^2.0.0",
+    "@sea-fr/runtime": "^2.0.0",
+    "@sea-fr/server": "^2.0.0"
   },
   "devDependencies": {
-    "@sea-fr/cli": "^1.0.0-rc.1",
-    "@sea-fr/compiler": "^1.0.0-rc.1",
-    "@sea-fr/vite-plugin": "^1.0.0-rc.1"
+    "@sea-fr/cli": "^2.0.0",
+    "@sea-fr/compiler": "^2.0.0",
+    "@sea-fr/vite-plugin": "^2.0.0"
   }
 }

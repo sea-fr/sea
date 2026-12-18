@@ -2,6 +2,30 @@
 
 All notable changes and architectural milestones in **Sea Framework** are documented in this file.
 
+## [2.0.0] — 2026-12-18
+
+- **@sea-fr/types@2.0.0** (`@sea/types`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/shared@2.0.0** (`@sea/shared`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/server@2.0.0** (`@sea/server`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/reactivity@2.0.0** (`@sea/reactivity`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/compiler@2.0.0** (`@sea/compiler`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/prettier-plugin-sea@2.0.0** (`prettier-plugin-sea`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/dom@2.0.0** (`@sea/dom`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/icons@2.0.0** (`@sea/icons`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/runtime@2.0.0** (`@sea/runtime`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/router@2.0.0** (`@sea/router`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/kit@2.0.0** (`@sea/kit`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/interop@2.0.0** (`@sea/interop`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/vite-plugin@2.0.0** (`@sea/vite-plugin`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/cli@2.0.0** (`@sea/cli`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/create@2.0.0** (`@sea/create`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/language-server@2.0.0** (`@sea/language-server`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/testing@2.0.0** (`@sea/testing`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/devtools@2.0.0** (`@sea/devtools`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/motion@2.0.0** (`@sea/motion`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/forms@2.0.0** (`@sea/forms`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+- **@sea-fr/i18n@2.0.0** (`@sea/i18n`): Published Sea Framework 2.0.0 across all 21 @sea-fr/* packages and create-sea on npm, with unified workspace tooling, examples, and documentation.
+
 ## [1.0.0-rc.1] — 2026-12-17
 
 ### 1.0.0 Release Candidate Staging & Tarball Verification

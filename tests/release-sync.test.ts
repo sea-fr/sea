@@ -1353,6 +1353,12 @@ describe('Public Repository Sync & Release Publishing', () => {
   }, 120_000);
 
   it('extracts matching CHANGELOG sections and formats GitHub Release notes across stable & prerelease tags', async () => {
+    const v200 = extractChangelogNotes('v2.0.0');
+    expect(v200.found).toBe(true);
+    expect(v200.matchedVersion).toBe('2.0.0');
+    expect(v200.heading).toContain('2.0.0');
+    expect(v200.body).toContain('@sea-fr/runtime@2.0.0');
+
     const v100Rc1 = extractChangelogNotes('v1.0.0-rc.1');
     expect(v100Rc1.found).toBe(true);
     expect(v100Rc1.matchedVersion).toBe('1.0.0-rc.1');

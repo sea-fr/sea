@@ -1,6 +1,6 @@
 {
   "name": "@sea/testing",
-  "version": "1.0.0-rc.1",
+  "version": "2.0.0",
   "description": "Official testing utilities for Sea Framework components, fine-grained reactivity, SSR streaming, Selective Islands, routers, and SeaKit actions.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -43,15 +43,15 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/compiler": "1.0.0-rc.1",
-    "@sea/dom": "1.0.0-rc.1",
-    "@sea/kit": "1.0.0-rc.1",
-    "@sea/reactivity": "1.0.0-rc.1",
-    "@sea/router": "1.0.0-rc.1",
-    "@sea/runtime": "1.0.0-rc.1",
-    "@sea/server": "1.0.0-rc.1",
-    "@sea/shared": "1.0.0-rc.1",
-    "@sea/types": "1.0.0-rc.1"
+    "@sea/compiler": "2.0.0",
+    "@sea/dom": "2.0.0",
+    "@sea/kit": "2.0.0",
+    "@sea/reactivity": "2.0.0",
+    "@sea/router": "2.0.0",
+    "@sea/runtime": "2.0.0",
+    "@sea/server": "2.0.0",
+    "@sea/shared": "2.0.0",
+    "@sea/types": "2.0.0"
   },
   "peerDependencies": {
     "happy-dom": ">=15.0.0"

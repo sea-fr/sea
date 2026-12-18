@@ -122,7 +122,7 @@ export interface CliIo {
   prompt?: (question: string) => Promise<string>;
 }
 
-const HELP_TEXT = `Sea Framework CLI v0.1.1
+const HELP_TEXT = `Sea Framework CLI v2.0.0
 
 Usage:
   sea <command> [target] [options]
@@ -177,7 +177,7 @@ General Options:
   -v, --version              Show version
 `;
 
-const SEA_CHECK_HELP_TEXT = `sea-check v0.1.1 — Standalone Sea SFC & TypeScript Typechecker
+const SEA_CHECK_HELP_TEXT = `sea-check v2.0.0 — Standalone Sea SFC & TypeScript Typechecker
 
 Usage:
   sea-check [root] [options]
@@ -450,7 +450,7 @@ export async function runSeaCheckCli(argv: string[], io: CliIo = {}): Promise<nu
     return 0;
   }
   if (opts.version) {
-    log('0.1.1');
+    log('2.0.0');
     return 0;
   }
 
@@ -578,7 +578,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
   }
 
   if (args.command === 'version') {
-    log('0.1.1');
+    log('2.0.0');
     return 0;
   }
 

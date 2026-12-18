@@ -1,6 +1,6 @@
 {
   "name": "@sea/forms",
-  "version": "1.0.0-rc.1",
+  "version": "2.0.0",
   "description": "Reactive form management and Zod/Standard Schema validation integrated with @sea/kit server actions.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -43,12 +43,12 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/dom": "1.0.0-rc.1",
-    "@sea/reactivity": "1.0.0-rc.1",
-    "@sea/shared": "1.0.0-rc.1"
+    "@sea/dom": "2.0.0",
+    "@sea/reactivity": "2.0.0",
+    "@sea/shared": "2.0.0"
   },
   "peerDependencies": {
-    "@sea/router": "1.0.0-rc.1",
+    "@sea/router": "2.0.0",
     "zod": "^3.24.0 || ^4.0.0"
   },
   "peerDependenciesMeta": {

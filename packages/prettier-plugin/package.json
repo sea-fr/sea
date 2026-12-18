@@ -1,6 +1,6 @@
 {
   "name": "prettier-plugin-sea",
-  "version": "1.0.0-rc.1",
+  "version": "2.0.0",
   "description": "Official Prettier 3 plugin for formatting .sea single-file components (<script>, <template>, <style>).",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -40,8 +40,8 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/compiler": "1.0.0-rc.1",
-    "@sea/shared": "1.0.0-rc.1"
+    "@sea/compiler": "2.0.0",
+    "@sea/shared": "2.0.0"
   },
   "peerDependencies": {
     "prettier": "^3.0.0"

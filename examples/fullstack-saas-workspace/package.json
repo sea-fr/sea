@@ -1,7 +1,7 @@
 {
   "name": "sea-example-fullstack-saas-workspace",
   "private": true,
-  "version": "1.0.0-rc.1",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "sea dev",
@@ -13,21 +13,21 @@
     "format": "sea format"
   },
   "dependencies": {
-    "@sea-fr/dom": "^1.0.0-rc.1",
-    "@sea-fr/forms": "^1.0.0-rc.1",
-    "@sea-fr/i18n": "^1.0.0-rc.1",
-    "@sea-fr/kit": "^1.0.0-rc.1",
-    "@sea-fr/reactivity": "^1.0.0-rc.1",
-    "@sea-fr/router": "^1.0.0-rc.1",
-    "@sea-fr/runtime": "^1.0.0-rc.1",
-    "@sea-fr/server": "^1.0.0-rc.1"
+    "@sea-fr/dom": "^2.0.0",
+    "@sea-fr/forms": "^2.0.0",
+    "@sea-fr/i18n": "^2.0.0",
+    "@sea-fr/kit": "^2.0.0",
+    "@sea-fr/reactivity": "^2.0.0",
+    "@sea-fr/router": "^2.0.0",
+    "@sea-fr/runtime": "^2.0.0",
+    "@sea-fr/server": "^2.0.0"
   },
   "devDependencies": {
-    "@sea-fr/cli": "^1.0.0-rc.1",
-    "@sea-fr/compiler": "^1.0.0-rc.1",
-    "@sea-fr/prettier-plugin-sea": "^1.0.0-rc.1",
-    "@sea-fr/types": "^1.0.0-rc.1",
-    "@sea-fr/vite-plugin": "^1.0.0-rc.1",
+    "@sea-fr/cli": "^2.0.0",
+    "@sea-fr/compiler": "^2.0.0",
+    "@sea-fr/prettier-plugin-sea": "^2.0.0",
+    "@sea-fr/types": "^2.0.0",
+    "@sea-fr/vite-plugin": "^2.0.0",
     "@tailwindcss/vite": "^4.3.3",
     "tailwindcss": "^4.3.3"
   }

@@ -1,6 +1,6 @@
 {
   "name": "@sea/router",
-  "version": "1.0.0-rc.1",
+  "version": "2.0.0",
   "description": "Optional hybrid convention-based (file-based) and declarative TypeScript router for the Sea framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -86,13 +86,13 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/shared": "1.0.0-rc.1"
+    "@sea/shared": "2.0.0"
   },
   "peerDependencies": {
-    "@sea/dom": "1.0.0-rc.1",
-    "@sea/reactivity": "1.0.0-rc.1",
-    "@sea/runtime": "1.0.0-rc.1",
-    "@sea/server": "1.0.0-rc.1"
+    "@sea/dom": "2.0.0",
+    "@sea/reactivity": "2.0.0",
+    "@sea/runtime": "2.0.0",
+    "@sea/server": "2.0.0"
   },
   "peerDependenciesMeta": {
     "@sea/server": {

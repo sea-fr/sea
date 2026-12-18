@@ -150,7 +150,7 @@ export class SeaLanguageServer {
             capabilities,
             serverInfo: {
               name: 'Sea Language Server',
-              version: '0.1.1',
+              version: '2.0.0',
             },
           };
 

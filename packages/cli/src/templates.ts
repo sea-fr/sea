@@ -37,7 +37,7 @@ export interface BuildTemplateOptions {
 
 export const DEFAULT_CANONICAL_SCOPE = '@sea';
 export const DEFAULT_PUBLIC_SCOPE = '@sea-fr';
-export const SEA_TEMPLATE_VERSION = '1.0.0-rc.1';
+export const SEA_TEMPLATE_VERSION = '2.0.0';
 const SEA_TEMPLATE_RANGE = `^${SEA_TEMPLATE_VERSION}`;
 
 const SEA_SCOPED_PACKAGE_NAMES = [

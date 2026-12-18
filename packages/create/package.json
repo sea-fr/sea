@@ -1,6 +1,6 @@
 {
   "name": "@sea/create",
-  "version": "1.0.0-rc.1",
+  "version": "2.0.0",
   "description": "Project initializer for Sea Framework (`npm create sea@latest` / `npm create @sea-fr@latest`).",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -47,7 +47,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/cli": "1.0.0-rc.1"
+    "@sea/cli": "2.0.0"
   },
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",

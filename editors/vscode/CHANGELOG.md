@@ -2,6 +2,11 @@
 
 All notable changes to the **Sea for Visual Studio Code** (`sea-fr.sea-vscode`) extension will be documented in this file.
 
+## [2.0.0] - 2026-12-18
+
+### Changed
+- Aligned bundled Sea Language Server (`@sea/language-server` v2.0.0), `@sea/compiler` v2.0.0, and `prettier-plugin-sea` v2.0.0 with the published `2.0.0` npm release across all `@sea-fr/*` packages.
+
 ## [0.1.1] - 2026-12-06
 
 ### Changed

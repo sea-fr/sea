@@ -136,7 +136,7 @@ npm run publish:github:dry-run
 GITHUB_TOKEN=<token> npm run publish:github
 
 # Extract matching CHANGELOG.md section into .release-artifacts/RELEASE_NOTES.md for any version/tag
-node scripts/publish-github.mjs --extract-notes --tag v0.1.1 --notes-out .release-artifacts/RELEASE_NOTES.md
+node scripts/publish-github.mjs --extract-notes --tag v2.0.0 --notes-out .release-artifacts/RELEASE_NOTES.md
 ```
 
 > **Staged Publishing (`npm >= 11.15.0`)**: `.github/workflows/publish.yml` installs `npm@^11.15.0` and uses `npm stage publish` by default (`staged_publish: true`). Packages are uploaded to npm's staging queue without requiring a 2FA prompt (`EOTP`), and maintainers approve all staged packages together on `npmjs.com` -> **Staged Packages** (with a single 2FA confirmation) or via `npm stage approve`. Set `staged_publish: false` (or pass `--no-stage`) only when using direct publish.

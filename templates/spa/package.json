@@ -1,7 +1,7 @@
 {
   "name": "spa",
   "private": true,
-  "version": "1.0.0-rc.1",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "sea dev",
@@ -15,16 +15,16 @@
     "lint": "sea lint"
   },
   "dependencies": {
-    "@sea-fr/dom": "^1.0.0-rc.1",
-    "@sea-fr/reactivity": "^1.0.0-rc.1",
-    "@sea-fr/runtime": "^1.0.0-rc.1"
+    "@sea-fr/dom": "^2.0.0",
+    "@sea-fr/reactivity": "^2.0.0",
+    "@sea-fr/runtime": "^2.0.0"
   },
   "devDependencies": {
-    "@sea-fr/cli": "^1.0.0-rc.1",
-    "@sea-fr/types": "^1.0.0-rc.1",
-    "@sea-fr/vite-plugin": "^1.0.0-rc.1",
+    "@sea-fr/cli": "^2.0.0",
+    "@sea-fr/types": "^2.0.0",
+    "@sea-fr/vite-plugin": "^2.0.0",
     "prettier": "^3.10.1",
-    "@sea-fr/prettier-plugin-sea": "^1.0.0-rc.1",
+    "@sea-fr/prettier-plugin-sea": "^2.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.0.0"
   }

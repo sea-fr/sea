@@ -1,6 +1,6 @@
 {
   "name": "@sea/motion",
-  "version": "1.0.0-rc.1",
+  "version": "2.0.0",
   "description": "Spring physics animations, tween stores, and FLIP layout transitions for the Sea framework.",
   "license": "MIT",
   "author": "Sea Framework Authors",
@@ -42,9 +42,9 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sea/reactivity": "1.0.0-rc.1",
-    "@sea/dom": "1.0.0-rc.1",
-    "@sea/shared": "1.0.0-rc.1"
+    "@sea/reactivity": "2.0.0",
+    "@sea/dom": "2.0.0",
+    "@sea/shared": "2.0.0"
   },
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",

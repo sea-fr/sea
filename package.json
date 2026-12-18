@@ -1,7 +1,7 @@
 {
   "name": "sea-framework",
   "private": true,
-  "version": "1.0.0-rc.1",
+  "version": "2.0.0",
   "description": "Compiler-first, fine-grained reactive TypeScript UI & fullstack framework without a Virtual DOM.",
   "license": "MIT",
   "author": "Sea Framework Authors",
