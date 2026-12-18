@@ -67,7 +67,7 @@
     "publish:vscode": "node scripts/publish-vscode.mjs --all"
   },
   "devDependencies": {
-    "@babel/parser": "^8.1.3",
+    "@babel/parser": "^8.1.8",
     "@types/node": "^26.6.11",
     "dotenv": "^18.0.10",
     "esbuild": "^0.28.2",
